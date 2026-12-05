@@ -83,6 +83,11 @@ android {
     aidl = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  lint {
+    // False positive: ScriptPickerActivity memakai androidx.activity.ComponentActivity (bukan
+    // FragmentActivity), jadi versi Fragment tidak relevan. Tanpa ini build release gagal.
+    disable += "InvalidFragmentVersionForActivityResult"
+  }
   packaging {
     resources {
       excludes += setOf(
