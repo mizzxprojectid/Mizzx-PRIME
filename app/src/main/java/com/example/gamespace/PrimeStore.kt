@@ -1,0 +1,144 @@
+package com.example.gamespace
+
+import android.content.Context
+import com.example.ffsensi.model.SensitivityRecommendation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Pengaturan tampilan overlay game (disimpan di SharedPreferences "gs1"). */
+data class OverlayConfig(
+    val showFps: Boolean = true,
+    val showCpu: Boolean = true,
+    val showGpu: Boolean = true,
+    val showRam: Boolean = true,
+    val showTemp: Boolean = false,
+    val showBattery: Boolean = false,
+    val textSizeSp: Int = 11,
+    val opacityPercent: Int = 90
+)
+
+/** Skrip .sh yang dilampirkan ke satu game. */
+data class GameScript(val name: String, val content: String)
+
+/** Satu titik data pemantauan langsung (untuk grafik di dashboard). */
+data class LiveSample(val fps: Int, val cpu: Int?, val tempC: Float)
+
+/** Data pemantauan langsung yang diisi oleh [OverlayService] dan dibaca dashboard (satu proses). */
+object PrimeLive {
+    private val _samples = MutableStateFlow<List<LiveSample>>(emptyList())
+    val samples: StateFlow<List<LiveSample>> = _samples.asStateFlow()
+
+    fun push(sample: LiveSample) {
+        _samples.value = (_samples.value + sample).takeLast(60)
+    }
+
+    fun clear() {
+        _samples.value = emptyList()
+    }
+}
+
+data class WeeklyStats(val totalSec: Long, val sessions: Int, val topGame: String?)
+
+object PrimeStore {
+    private const val PREFS = "gs1"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // ---------- Overlay ----------
+    fun loadOverlayConfig(ctx: Context): OverlayConfig {
+        val p = prefs(ctx)
+        val d = OverlayConfig()
+        return OverlayConfig(
+            showFps = p.getBoolean("ov_fps", d.showFps),
+            showCpu = p.getBoolean("ov_cpu", d.showCpu),
+            showGpu = p.getBoolean("ov_gpu", d.showGpu),
+            showRam = p.getBoolean("ov_ram", d.showRam),
+            showTemp = p.getBoolean("ov_temp", d.showTemp),
+            showBattery = p.getBoolean("ov_batt", d.showBattery),
+            textSizeSp = p.getInt("ov_size", d.textSizeSp).coerceIn(9, 16),
+            opacityPercent = p.getInt("ov_opacity", d.opacityPercent).coerceIn(40, 100)
+        )
+    }
+
+    fun saveOverlayConfig(ctx: Context, c: OverlayConfig) {
+        prefs(ctx).edit()
+            .putBoolean("ov_fps", c.showFps)
+            .putBoolean("ov_cpu", c.showCpu)
+            .putBoolean("ov_gpu", c.showGpu)
+            .putBoolean("ov_ram", c.showRam)
+            .putBoolean("ov_temp", c.showTemp)
+            .putBoolean("ov_batt", c.showBattery)
+            .putInt("ov_size", c.textSizeSp)
+            .putInt("ov_opacity", c.opacityPercent)
+            .apply()
+    }
+
+    // ---------- Game favorit ----------
+    fun pins(ctx: Context): Set<String> = prefs(ctx).getStringSet("pins", emptySet())?.toSet() ?: emptySet()
+
+    fun setPinned(ctx: Context, pkg: String, pinned: Boolean): Set<String> {
+        val next = pins(ctx).toMutableSet().apply { if (pinned) add(pkg) else remove(pkg) }
+        prefs(ctx).edit().putStringSet("pins", next).apply()
+        return next
+    }
+
+    // ---------- Skrip per game ----------
+    fun gameScript(ctx: Context, pkg: String): GameScript? {
+        val p = prefs(ctx)
+        val content = p.getString("gscript:$pkg", null) ?: return null
+        return GameScript(p.getString("gscript_name:$pkg", "skrip.sh") ?: "skrip.sh", content)
+    }
+
+    fun setGameScript(ctx: Context, pkg: String, name: String, content: String) {
+        prefs(ctx).edit().putString("gscript:$pkg", content).putString("gscript_name:$pkg", name).apply()
+    }
+
+    fun clearGameScript(ctx: Context, pkg: String) {
+        prefs(ctx).edit().remove("gscript:$pkg").remove("gscript_name:$pkg").apply()
+    }
+
+    // ---------- Sensitivitas Free Fire ----------
+    fun saveSensi(ctx: Context, pkg: String, rec: SensitivityRecommendation) {
+        runCatching { prefs(ctx).edit().putString("sensi:$pkg", json.encodeToString(rec)).apply() }
+    }
+
+    fun loadSensi(ctx: Context, pkg: String): SensitivityRecommendation? =
+        runCatching {
+            prefs(ctx).getString("sensi:$pkg", null)?.let { json.decodeFromString<SensitivityRecommendation>(it) }
+        }.getOrNull()
+
+    // ---------- Riwayat sesi ----------
+    fun loadSessions(ctx: Context): List<SessionRecord> =
+        runCatching {
+            prefs(ctx).getString("history", null)?.let { json.decodeFromString<List<SessionRecord>>(it) }
+        }.getOrNull() ?: emptyList()
+
+    fun saveSessions(ctx: Context, list: List<SessionRecord>) {
+        runCatching { prefs(ctx).edit().putString("history", json.encodeToString(list)).apply() }
+    }
+
+    /** Dipanggil saat overlay berhenti: mengisi durasi, rata-rata FPS dan suhu tertinggi sesi. */
+    fun finishSession(ctx: Context, timestamp: Long, durationSec: Int, avgFps: Int, maxTempC: Int) {
+        val list = loadSessions(ctx)
+        if (list.none { it.timestamp == timestamp }) return
+        saveSessions(
+            ctx,
+            list.map {
+                if (it.timestamp == timestamp) it.copy(durationSec = durationSec, avgFps = avgFps, maxTemp = maxTempC) else it
+            }
+        )
+    }
+
+    fun weeklyStats(sessions: List<SessionRecord>, now: Long = System.currentTimeMillis()): WeeklyStats {
+        val weekAgo = now - 7L * 24 * 60 * 60 * 1000
+        val recent = sessions.filter { it.timestamp >= weekAgo }
+        val top = recent.groupBy { it.gameName }
+            .maxByOrNull { (_, v) -> v.sumOf { it.durationSec.toLong() } * 1000 + v.size }
+            ?.key
+        return WeeklyStats(recent.sumOf { it.durationSec.toLong() }, recent.size, top)
+    }
+}
