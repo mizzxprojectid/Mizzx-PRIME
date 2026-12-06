@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Shizuku UserService berjalan di proses terpisah dan dimuat lewat nama kelas.
+# Jangan sampai di-obfuscate / dibuang kalau minify diaktifkan.
+-keep class com.example.shizuku.** { *; }
+-keep class rikka.shizuku.** { *; }

@@ -12,6 +12,7 @@ import com.example.adb.ShellStreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
@@ -19,10 +20,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class ShizukuStatus(
@@ -51,54 +55,81 @@ class ShizukuManager(private val context: Context) {
     companion object {
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         private const val PERMISSION_REQUEST_CODE = 9021
-        private const val USER_SERVICE_TAG = "shellbridge_shizuku_runner"
         private const val SHELL_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val FIRST_BIND_TIMEOUT_MS = 15_000L
+        private const val RETRY_BIND_TIMEOUT_MS = 10_000L
+
+        // Koneksi UserService dipakai bersama oleh semua instance ShizukuManager
+        // (ViewModel, OverlayShell, dll) supaya satu instance tidak mematikan service instance lain.
+        @Volatile private var sharedService: IShellUserService? = null
+        @Volatile private var pendingBind: CompletableDeferred<IShellUserService?>? = null
+        @Volatile private var lastBindError: String? = null
+        private var sharedArgs: Shizuku.UserServiceArgs? = null
+        private val bindMutex = Mutex()
+        private val stateListeners = CopyOnWriteArraySet<() -> Unit>()
+
+        private fun notifyState() {
+            stateListeners.forEach { runCatching { it() } }
+        }
+
+        @Synchronized
+        private fun userServiceArgs(context: Context): Shizuku.UserServiceArgs {
+            sharedArgs?.let { return it }
+            return Shizuku.UserServiceArgs(
+                ComponentName(context.packageName, ShellUserService::class.java.name)
+            )
+                .daemon(false)
+                .processNameSuffix("shizuku_shell")
+                .debuggable(BuildConfig.DEBUG)
+                .version(BuildConfig.VERSION_CODE)
+                .also { sharedArgs = it }
+        }
+
+        private val sharedConnection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                val stub = if (service != null && service.pingBinder()) {
+                    IShellUserService.Stub.asInterface(service)
+                } else {
+                    lastBindError = "Binder UserService tidak valid"
+                    null
+                }
+                sharedService = stub
+                pendingBind?.complete(stub)
+                notifyState()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                sharedService = null
+                pendingBind?.complete(null)
+                notifyState()
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                sharedService = null
+                lastBindError = "Proses UserService mati saat dimulai"
+                pendingBind?.complete(null)
+                notifyState()
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                lastBindError = "UserService mengembalikan binder kosong"
+                pendingBind?.complete(null)
+                notifyState()
+            }
+        }
     }
 
     private val _status = MutableStateFlow(readInitialStatus())
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
 
-    @Volatile
-    private var userService: IShellUserService? = null
-
-    @Volatile
-    private var pendingBindDeferred: CompletableDeferred<IShellUserService?>? = null
-
-    private val userServiceArgs by lazy {
-        Shizuku.UserServiceArgs(
-            ComponentName(context.packageName, ShellUserService::class.java.name)
-        )
-            .daemon(false)
-            .processNameSuffix("shizuku_shell")
-            .debuggable(BuildConfig.DEBUG)
-            .version(BuildConfig.VERSION_CODE)
-    }
-
-    private val userServiceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            val stub = if (service != null && service.pingBinder()) {
-                IShellUserService.Stub.asInterface(service)
-            } else {
-                null
-            }
-            userService = stub
-            pendingBindDeferred?.complete(stub)
-            refreshStatus()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            userService = null
-            pendingBindDeferred?.complete(null)
-            refreshStatus()
-        }
-    }
+    private val stateListener: () -> Unit = { refreshStatus() }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         refreshStatus()
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        userService = null
+        sharedService = null
         refreshStatus()
     }
 
@@ -108,6 +139,7 @@ class ShizukuManager(private val context: Context) {
         }
 
     init {
+        stateListeners.add(stateListener)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionResultListener)
@@ -128,7 +160,7 @@ class ShizukuManager(private val context: Context) {
             hasPermission = permission,
             version = ver,
             uid = uid,
-            isServiceBound = userService != null
+            isServiceBound = sharedService != null
         )
     }
 
@@ -186,33 +218,62 @@ class ShizukuManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private suspend fun getOrBindUserService(): IShellUserService? {
-        userService?.let { existing ->
+    private suspend fun getOrBindUserService(): IShellUserService? = bindMutex.withLock {
+        sharedService?.let { existing ->
             if (runCatching { existing.asBinder().pingBinder() }.getOrDefault(false)) {
-                return existing
+                return@withLock existing
             }
-            userService = null
+            sharedService = null
         }
 
-        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) return null
+        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            lastBindError = "binder Shizuku tidak aktif"
+            return@withLock null
+        }
         if (runCatching { Shizuku.checkSelfPermission() }.getOrNull() != PackageManager.PERMISSION_GRANTED) {
-            return null
+            lastBindError = "izin Shizuku belum diberikan"
+            return@withLock null
+        }
+        if (runCatching { Shizuku.isPreV11() }.getOrDefault(true)) {
+            lastBindError = "versi Shizuku terlalu lama, perbarui aplikasi Shizuku"
+            return@withLock null
         }
 
-        val deferred = CompletableDeferred<IShellUserService?>()
-        pendingBindDeferred = deferred
-        withContext(Dispatchers.Main) {
-            runCatching {
-                Shizuku.bindUserService(userServiceArgs, userServiceConnection)
-            }.onFailure {
-                deferred.complete(null)
+        val args = userServiceArgs(context)
+        for (attempt in 0..1) {
+            lastBindError = null
+            val deferred = CompletableDeferred<IShellUserService?>()
+            pendingBind = deferred
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    Shizuku.bindUserService(args, sharedConnection)
+                }.onFailure {
+                    lastBindError = it.message ?: it.javaClass.simpleName
+                    deferred.complete(null)
+                }
+            }
+
+            val timeoutMs = if (attempt == 0) FIRST_BIND_TIMEOUT_MS else RETRY_BIND_TIMEOUT_MS
+            val bound = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            if (pendingBind === deferred) pendingBind = null
+            if (bound != null) {
+                refreshStatus()
+                return@withLock bound
+            }
+            if (lastBindError == null) {
+                lastBindError = "timeout ${timeoutMs / 1000} detik menunggu proses UserService"
+            }
+
+            // Bersihkan ikatan yang menggantung lalu coba sekali lagi dengan proses baru.
+            if (attempt == 0) {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    runCatching { Shizuku.unbindUserService(args, sharedConnection, true) }
+                }
+                delay(500L)
             }
         }
-
-        val bound = withTimeoutOrNull(6_000L) { deferred.await() }
-        if (pendingBindDeferred === deferred) pendingBindDeferred = null
         refreshStatus()
-        return bound
+        null
     }
 
     fun executeCommand(command: String): Flow<ShellStreamEvent> =
@@ -236,7 +297,8 @@ class ShizukuManager(private val context: Context) {
 
         val service = getOrBindUserService()
         if (service == null) {
-            send(ShellStreamEvent.Stderr("Gagal mengikat Shizuku UserService. Periksa status Shizuku lalu coba lagi."))
+            val reason = lastBindError?.let { " ($it)" }.orEmpty()
+            send(ShellStreamEvent.Stderr("Gagal mengikat Shizuku UserService$reason. Periksa status Shizuku lalu coba lagi."))
             send(ShellStreamEvent.Completed(-1))
             return@channelFlow
         }
@@ -292,7 +354,8 @@ class ShizukuManager(private val context: Context) {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionResultListener)
-        runCatching { Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true) }
-        userService = null
+        stateListeners.remove(stateListener)
+        // Sengaja TIDAK memanggil unbindUserService(remove = true): koneksi dipakai bersama
+        // instance lain. Shizuku membersihkan service otomatis saat proses aplikasi berakhir.
     }
 }
