@@ -24,3 +24,21 @@
 # Jangan sampai di-obfuscate / dibuang kalau minify diaktifkan.
 -keep class com.example.shizuku.** { *; }
 -keep class rikka.shizuku.** { *; }
+
+# Conscrypt (TLS 1.3 Wireless ADB & exportKeyingMaterial)
+-keep class org.conscrypt.** { *; }
+-dontwarn org.conscrypt.**
+
+# BouncyCastle (Ed25519 LicenseVerifier & X.509 AdbKeyManager)
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+
+# Kotlinx Serialization (PrimeStore JSON & Navigation Routes)
+-keepattributes *Annotation*,InnerClasses,Signature
+-keep,includedescriptorclasses class com.example.**$$serializer { *; }
+-keepclassmembers class com.example.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.example.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
