@@ -90,6 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
+import com.example.prime.PrimeSwitch
 import com.example.prime.drawLogo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

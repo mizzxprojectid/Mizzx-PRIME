@@ -85,6 +85,8 @@ class OverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var wm: WindowManager
     private var root: LinearLayout? = null
+    private var crosshairView: View? = null
+    @Volatile private var pingMs: Int? = null
     private var params: WindowManager.LayoutParams? = null
 
     private var statsText: TextView? = null
