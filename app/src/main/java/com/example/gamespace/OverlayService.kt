@@ -14,7 +14,9 @@ import android.os.BatteryManager
 import android.widget.HorizontalScrollView
 import com.example.data.GamePerformanceProfile
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -51,6 +53,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -140,6 +144,7 @@ class OverlayService : Service() {
             PrimeLive.clear()
             config = PrimeStore.loadOverlayConfig(this)
             buildOverlay()
+        buildCrosshair()
         }
 
         if (i?.action == ACTION_RUN_SCRIPT) {
@@ -638,6 +643,7 @@ class OverlayService : Service() {
         if (config.showRam) items += "RAM ${"%.1f".format(ramGb)} GB"
         if (config.showTemp) items += "${"%.1f".format(tempC)}°C"
         if (config.showBattery) items += "BAT $batteryPct%"
+        if (config.showPing) items += "PING ${pingMs?.let { "${it}ms" } ?: "--"}"
         statsText?.apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat()))
             text = if (items.isEmpty()) "Overlay kosong" else items.chunked(2).joinToString("\n") { it.joinToString("  ") }
@@ -799,9 +805,71 @@ class OverlayService : Service() {
             sh?.dispose()
         }
         scope.cancel()
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
         root?.let { runCatching { wm.removeView(it) } }
         root = null
         gameModeOff(this)
         super.onDestroy()
     }
+
+    private fun buildCrosshair() {
+        val ch = PrimeStore.loadCrosshairConfig(this)
+        if (!ch.enabled) return
+        val sizePx = dp(ch.sizeDp * 2)
+        val view = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = runCatching { Color.parseColor(ch.colorHex) }.getOrDefault(Color.GREEN)
+                strokeWidth = dp(2).toFloat()
+                style = Paint.Style.STROKE
+            }
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = paint.color
+                style = Paint.Style.FILL
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val r = dp(ch.sizeDp / 2).toFloat()
+                when (ch.style) {
+                    0 -> canvas.drawCircle(cx, cy, dp(3).toFloat(), fillPaint)
+                    2 -> {
+                        canvas.drawCircle(cx, cy, r, paint)
+                        canvas.drawCircle(cx, cy, dp(2).toFloat(), fillPaint)
+                    }
+                    else -> {
+                        val gap = dp(3).toFloat()
+                        canvas.drawLine(cx - r, cy, cx - gap, cy, paint)
+                        canvas.drawLine(cx + gap, cy, cx + r, cy, paint)
+                        canvas.drawLine(cx, cy - r, cx, cy - gap, paint)
+                        canvas.drawLine(cx, cy + gap, cx, cy + r, paint)
+                    }
+                }
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        runCatching {
+            wm.addView(view, lp)
+            crosshairView = view
+        }
+    }
+
+    private fun measurePingMs(): Int? = runCatching {
+        val start = android.os.SystemClock.elapsedRealtime()
+        Socket().use { s ->
+            s.connect(InetSocketAddress("1.1.1.1", 53), 1200)
+        }
+        (android.os.SystemClock.elapsedRealtime() - start).toInt().coerceAtLeast(1)
+    }.getOrNull()
 }

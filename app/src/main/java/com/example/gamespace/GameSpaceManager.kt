@@ -390,7 +390,10 @@ class GameSpaceManager(private val context: Context) {
             fastAnimations: Boolean,
             targetGamePackage: String? = null,
             enableGameMode: Boolean = true,
-            animationScaleOverride: String? = null
+            animationScaleOverride: String? = null,
+            refreshRateHz: String? = null,
+            brightnessPercent: Int? = null,
+            dnsPreset: String? = null
         ): String {
             val animScale = when {
                 !enableGameMode -> "1.0"
@@ -424,6 +427,53 @@ class GameSpaceManager(private val context: Context) {
                 appendLine("run_and_report 'Animator duration scale' settings put global animator_duration_scale $animScale")
                 if (!targetGamePackage.isNullOrBlank()) {
                     appendLine("run_and_report 'Game Mode for $targetGamePackage' cmd game mode $gameModeValue \"$targetGamePackage\"")
+                }
+                if (enableGameMode) {
+                    val hasDisplayOrDns = (!refreshRateHz.isNullOrBlank() && refreshRateHz != "default") ||
+                        (brightnessPercent != null && brightnessPercent in 1..100) ||
+                        (!dnsPreset.isNullOrBlank() && dnsPreset != "default")
+                    if (hasDisplayOrDns) {
+                        appendLine("BACKUP=/data/local/tmp/mizzx_prime_backup.env")
+                        appendLine("if [ ! -f \"\$BACKUP\" ]; then")
+                        appendLine("  echo \"orig_min_hz=\$(settings get system min_refresh_rate 2>/dev/null)\" > \"\$BACKUP\"")
+                        appendLine("  echo \"orig_peak_hz=\$(settings get system peak_refresh_rate 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"orig_bmode=\$(settings get system screen_brightness_mode 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"orig_bval=\$(settings get system screen_brightness 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"orig_dns_mode=\$(settings get global private_dns_mode 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"orig_dns_spec=\$(settings get global private_dns_specifier 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("fi")
+                    }
+                    if (!refreshRateHz.isNullOrBlank() && refreshRateHz != "default") {
+                        appendLine("settings put system min_refresh_rate $refreshRateHz.0 >/dev/null 2>&1 || true")
+                        appendLine("settings put system peak_refresh_rate $refreshRateHz.0 >/dev/null 2>&1 || true")
+                    }
+                    if (brightnessPercent != null && brightnessPercent in 1..100) {
+                        val bVal = ((brightnessPercent * 255) / 100).coerceIn(10, 255)
+                        appendLine("settings put system screen_brightness_mode 0 >/dev/null 2>&1 || true")
+                        appendLine("settings put system screen_brightness $bVal >/dev/null 2>&1 || true")
+                    }
+                    when (dnsPreset) {
+                        "cloudflare" -> {
+                            appendLine("settings put global private_dns_mode hostname >/dev/null 2>&1 || true")
+                            appendLine("settings put global private_dns_specifier one.one.one.one >/dev/null 2>&1 || true")
+                        }
+                        "google" -> {
+                            appendLine("settings put global private_dns_mode hostname >/dev/null 2>&1 || true")
+                            appendLine("settings put global private_dns_specifier dns.google >/dev/null 2>&1 || true")
+                        }
+                    }
+                } else {
+                    appendLine("BACKUP=/data/local/tmp/mizzx_prime_backup.env")
+                    appendLine("if [ -f \"\$BACKUP\" ]; then")
+                    appendLine("  . \"\$BACKUP\" 2>/dev/null || true")
+                    appendLine("  if [ -z \"\$orig_min_hz\" ] || [ \"\$orig_min_hz\" = \"null\" ]; then settings delete system min_refresh_rate >/dev/null 2>&1 || true; else settings put system min_refresh_rate \"\$orig_min_hz\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ -z \"\$orig_peak_hz\" ] || [ \"\$orig_peak_hz\" = \"null\" ]; then settings delete system peak_refresh_rate >/dev/null 2>&1 || true; else settings put system peak_refresh_rate \"\$orig_peak_hz\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ -n \"\$orig_bmode\" ] && [ \"\$orig_bmode\" != \"null\" ]; then settings put system screen_brightness_mode \"\$orig_bmode\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ -n \"\$orig_bval\" ] && [ \"\$orig_bval\" != \"null\" ]; then settings put system screen_brightness \"\$orig_bval\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ -z \"\$orig_dns_mode\" ] || [ \"\$orig_dns_mode\" = \"null\" ]; then settings delete global private_dns_mode >/dev/null 2>&1 || true; else settings put global private_dns_mode \"\$orig_dns_mode\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ -z \"\$orig_dns_spec\" ] || [ \"\$orig_dns_spec\" = \"null\" ]; then settings delete global private_dns_specifier >/dev/null 2>&1 || true; else settings put global private_dns_specifier \"\$orig_dns_spec\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  rm -f \"\$BACKUP\" >/dev/null 2>&1 || true")
+                    appendLine("fi")
                 }
                 appendLine("if [ \"\$errors\" -ne 0 ]; then echo 'Profile was only partially applied.'; exit 1; fi")
                 appendLine("echo 'Profile applied successfully.'")

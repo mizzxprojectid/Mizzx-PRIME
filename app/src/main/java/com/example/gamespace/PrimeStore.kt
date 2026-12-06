@@ -16,8 +16,17 @@ data class OverlayConfig(
     val showRam: Boolean = true,
     val showTemp: Boolean = false,
     val showBattery: Boolean = false,
+    val showPing: Boolean = true,
     val textSizeSp: Int = 11,
     val opacityPercent: Int = 90
+)
+
+/** Pengaturan crosshair overlay di tengah layar (0 = Titik, 1 = Plus, 2 = Lingkar). */
+data class CrosshairConfig(
+    val enabled: Boolean = false,
+    val style: Int = 1,
+    val colorHex: String = "#00FF88",
+    val sizeDp: Int = 18
 )
 
 /** Skrip .sh yang dilampirkan ke satu game. */
@@ -59,6 +68,7 @@ object PrimeStore {
             showRam = p.getBoolean("ov_ram", d.showRam),
             showTemp = p.getBoolean("ov_temp", d.showTemp),
             showBattery = p.getBoolean("ov_batt", d.showBattery),
+            showPing = p.getBoolean("ov_ping", d.showPing),
             textSizeSp = p.getInt("ov_size", d.textSizeSp).coerceIn(9, 16),
             opacityPercent = p.getInt("ov_opacity", d.opacityPercent).coerceIn(40, 100)
         )
@@ -72,6 +82,7 @@ object PrimeStore {
             .putBoolean("ov_ram", c.showRam)
             .putBoolean("ov_temp", c.showTemp)
             .putBoolean("ov_batt", c.showBattery)
+            .putBoolean("ov_ping", c.showPing)
             .putInt("ov_size", c.textSizeSp)
             .putInt("ov_opacity", c.opacityPercent)
             .apply()
@@ -114,6 +125,49 @@ object PrimeStore {
 
     fun setPixelScale(ctx: Context, pkg: String, scale: String) {
         prefs(ctx).edit().putString("pixel_scale:$pkg", scale).apply()
+    }
+
+    // ---------- Crosshair Overlay ----------
+    fun loadCrosshairConfig(ctx: Context): CrosshairConfig {
+        val p = prefs(ctx)
+        val d = CrosshairConfig()
+        return CrosshairConfig(
+            enabled = p.getBoolean("ch_on", d.enabled),
+            style = p.getInt("ch_style", d.style).coerceIn(0, 2),
+            colorHex = p.getString("ch_color", d.colorHex) ?: d.colorHex,
+            sizeDp = p.getInt("ch_size", d.sizeDp).coerceIn(10, 32)
+        )
+    }
+
+    fun saveCrosshairConfig(ctx: Context, c: CrosshairConfig) {
+        prefs(ctx).edit()
+            .putBoolean("ch_on", c.enabled)
+            .putInt("ch_style", c.style)
+            .putString("ch_color", c.colorHex)
+            .putInt("ch_size", c.sizeDp)
+            .apply()
+    }
+
+    // ---------- Refresh Rate, Kecerahan & DNS per game ----------
+    fun refreshRate(ctx: Context, pkg: String): String =
+        prefs(ctx).getString("hz:$pkg", "default") ?: "default"
+
+    fun setRefreshRate(ctx: Context, pkg: String, hz: String) {
+        prefs(ctx).edit().putString("hz:$pkg", hz).apply()
+    }
+
+    fun brightnessPercent(ctx: Context, pkg: String): Int =
+        prefs(ctx).getInt("bright:$pkg", -1)
+
+    fun setBrightnessPercent(ctx: Context, pkg: String, pct: Int) {
+        prefs(ctx).edit().putInt("bright:$pkg", pct).apply()
+    }
+
+    fun dnsPreset(ctx: Context, pkg: String): String =
+        prefs(ctx).getString("dns:$pkg", "default") ?: "default"
+
+    fun setDnsPreset(ctx: Context, pkg: String, preset: String) {
+        prefs(ctx).edit().putString("dns:$pkg", preset).apply()
     }
 
     // ---------- Sensitivitas Free Fire ----------

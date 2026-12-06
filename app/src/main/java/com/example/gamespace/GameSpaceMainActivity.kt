@@ -320,6 +320,9 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
 
         val script = PrimeStore.gameScript(activity, game.pkg)
         val animScale = PrimeStore.animScale(activity, game.pkg)
+        val hz = PrimeStore.refreshRate(activity, game.pkg)
+        val bright = PrimeStore.brightnessPercent(activity, game.pkg)
+        val dns = PrimeStore.dnsPreset(activity, game.pkg)
         val tuning = when (profile) {
             "Hemat" -> GamePerformanceProfile.BATTERY_SAVER
             "Turbo" -> GamePerformanceProfile.PRO_GAMING
@@ -330,16 +333,15 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
             try {
                 // Profil performa hanya diterapkan bila overlay aktif, karena overlay yang memulihkannya saat sesi selesai.
                 val applyTuning = overlayOn && sh.isPrivileged()
-                if (!applyTuning && animScale != "1.0") {
+                if (!applyTuning && (animScale != "1.0" || hz != "default" || bright > 0 || dns != "default")) {
                     Toast.makeText(
                         activity,
-                        "Aktifkan Overlay & Shizuku agar skala animasi diterapkan.",
+                        "Aktifkan Overlay & Shizuku agar skala animasi, refresh rate, kecerahan, & DNS diterapkan.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
                 if (applyTuning || script != null) {
                     Toast.makeText(activity, "Menyiapkan ${game.name}…", Toast.LENGTH_SHORT).show()
-                    val tuningOutput = StringBuilder()
                     withTimeoutOrNull(12_000L) {
                         if (applyTuning) {
                             sh.runScript(
@@ -348,7 +350,10 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                                     fastAnimations = false,
                                     targetGamePackage = game.pkg,
                                     enableGameMode = true,
-                                    animationScaleOverride = animScale
+                                    animationScaleOverride = animScale,
+                                    refreshRateHz = hz,
+                                    brightnessPercent = bright,
+                                    dnsPreset = dns
                                 )
                             ).collect { }
                         }
@@ -1052,6 +1057,10 @@ fun GameDetailBottomSheet(
     val ctx = LocalContext.current
     var script by remember(game.pkg) { mutableStateOf(PrimeStore.gameScript(ctx, game.pkg)) }
     var animScale by remember(game.pkg) { mutableStateOf(PrimeStore.animScale(ctx, game.pkg)) }
+    var hz by remember(game.pkg) { mutableStateOf(PrimeStore.refreshRate(ctx, game.pkg)) }
+    var bright by remember(game.pkg) { mutableStateOf(PrimeStore.brightnessPercent(ctx, game.pkg)) }
+    var dns by remember(game.pkg) { mutableStateOf(PrimeStore.dnsPreset(ctx, game.pkg)) }
+    var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
     val isFreeFire = game.pkg == FreeFirePackages.FREE_FIRE || game.pkg == FreeFirePackages.FREE_FIRE_MAX
     val savedSensi = remember(game.pkg, sensiVersion) { PrimeStore.loadSensi(ctx, game.pkg) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1105,6 +1114,66 @@ fun GameDetailBottomSheet(
                 }
             )
             Text("Mengatur kecepatan animasi sistem saat game aktif (otomatis kembali 1x saat selesai).", color = PMuted, fontSize = 12.sp)
+
+            HorizontalDivider(color = PLine, thickness = 1.dp)
+            Text("Refresh rate layar", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
+            OptionChipRow(
+                options = listOf("default" to "Default", "60" to "60Hz", "90" to "90Hz", "120" to "120Hz"),
+                selected = hz,
+                onSelect = { hz = it; PrimeStore.setRefreshRate(ctx, game.pkg, it) }
+            )
+            Text("Kunci refresh rate saat game aktif (otomatis kembali saat keluar Overlay).", color = PMuted, fontSize = 12.sp)
+
+            HorizontalDivider(color = PLine, thickness = 1.dp)
+            Text("Kunci kecerahan layar", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
+            OptionChipRow(
+                options = listOf("-1" to "Default", "50" to "50%", "75" to "75%", "100" to "100%"),
+                selected = bright.toString(),
+                onSelect = {
+                    val v = it.toIntOrNull() ?: -1
+                    bright = v
+                    PrimeStore.setBrightnessPercent(ctx, game.pkg, v)
+                }
+            )
+
+            HorizontalDivider(color = PLine, thickness = 1.dp)
+            Text("Private DNS Gaming", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
+            OptionChipRow(
+                options = listOf("default" to "Default", "cloudflare" to "1.1.1.1", "google" to "Google"),
+                selected = dns,
+                onSelect = { dns = it; PrimeStore.setDnsPreset(ctx, game.pkg, it) }
+            )
+            Text("Ubah Private DNS sementara saat bermain untuk kestabilan koneksi.", color = PMuted, fontSize = 12.sp)
+
+            HorizontalDivider(color = PLine, thickness = 1.dp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Crosshair (Titik Bidik)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
+                    Text("Tampilkan bidikan di tengah layar selama Overlay aktif.", color = PMuted, fontSize = 12.sp)
+                }
+                PrimeSwitch(checked = crosshair.enabled, onCheckedChange = {
+                    crosshair = crosshair.copy(enabled = it)
+                    PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                })
+            }
+            if (crosshair.enabled) {
+                OptionChipRow(
+                    options = listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar"),
+                    selected = crosshair.style.toString(),
+                    onSelect = {
+                        crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
+                        PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                    }
+                )
+                OptionChipRow(
+                    options = listOf("#00FF88" to "Hijau", "#FF3B30" to "Merah", "#00E5FF" to "Cyan", "#FFD60A" to "Kuning"),
+                    selected = crosshair.colorHex,
+                    onSelect = {
+                        crosshair = crosshair.copy(colorHex = it)
+                        PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                    }
+                )
+            }
 
             HorizontalDivider(color = PLine, thickness = 1.dp)
             Text("Skrip otomatis (.sh)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
