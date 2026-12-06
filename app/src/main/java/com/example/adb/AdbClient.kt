@@ -131,7 +131,18 @@ class AdbClient(private val keyManager: AdbKeyManager) {
                         sslSocket.enabledProtocols = sslSocket.supportedProtocols
                             .filter { it == "TLSv1.3" || it == "TLSv1.2" }
                             .toTypedArray()
-                        sslSocket.startHandshake()
+                        try {
+                            sslSocket.startHandshake()
+                        } catch (sslErr: Exception) {
+                            val msg = sslErr.message.orEmpty()
+                            if (msg.contains("CERTIFICATE_UNKNOWN", ignoreCase = true)) {
+                                throw java.io.IOException(
+                                    "Sertifikat ADB ditolak perangkat (perlu Pairing ulang). Buka Opsi Developer -> Debugging nirkabel -> Pasangkan perangkat dengan kode pairing, lalu coba hubungkan lagi.",
+                                    sslErr
+                                )
+                            }
+                            throw sslErr
+                        }
 
                         activeSocket = sslSocket
                         input = DataInputStream(sslSocket.getInputStream())

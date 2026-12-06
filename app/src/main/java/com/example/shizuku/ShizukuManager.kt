@@ -59,8 +59,8 @@ class ShizukuManager(private val context: Context) {
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         private const val PERMISSION_REQUEST_CODE = 9021
         private const val SHELL_TIMEOUT_MS = 10 * 60 * 1000L
-        private const val FIRST_BIND_TIMEOUT_MS = 15_000L
-        private const val RETRY_BIND_TIMEOUT_MS = 10_000L
+        private const val FIRST_BIND_TIMEOUT_MS = 6_000L
+        private const val RETRY_BIND_TIMEOUT_MS = 4_000L
 
         // Koneksi UserService dipakai bersama oleh semua instance ShizukuManager
         // (ViewModel, OverlayShell, dll) supaya satu instance tidak mematikan service instance lain.
@@ -324,6 +324,68 @@ class ShizukuManager(private val context: Context) {
 
         val service = getOrBindUserService()
         if (service == null) {
+            val fallbackProc = startShizukuProcess(
+                if (isScriptFile) arrayOf("sh", "-s") else arrayOf("sh", "-c", payload)
+            )
+            if (fallbackProc != null) {
+                try {
+                    if (isScriptFile) {
+                        launch(Dispatchers.IO) {
+                            runCatching {
+                                fallbackProc.outputStream.bufferedWriter(Charsets.UTF_8).use { w ->
+                                    w.write(payload)
+                                    if (!payload.endsWith("\n")) w.newLine()
+                                    w.flush()
+                                }
+                            }
+                        }
+                    }
+                    val outJob = launch(Dispatchers.IO) {
+                        runCatching {
+                            fallbackProc.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
+                                val buf = CharArray(2048)
+                                while (true) {
+                                    val n = r.read(buf)
+                                    if (n <= 0) break
+                                    trySendBlocking(ShellStreamEvent.Stdout(String(buf, 0, n)))
+                                }
+                            }
+                        }
+                    }
+                    val errJob = launch(Dispatchers.IO) {
+                        runCatching {
+                            fallbackProc.errorStream.bufferedReader(Charsets.UTF_8).use { r ->
+                                val buf = CharArray(2048)
+                                while (true) {
+                                    val n = r.read(buf)
+                                    if (n <= 0) break
+                                    trySendBlocking(ShellStreamEvent.Stderr(String(buf, 0, n)))
+                                }
+                            }
+                        }
+                    }
+                    val code = withContext(Dispatchers.IO) {
+                        withTimeoutOrNull(SHELL_TIMEOUT_MS) {
+                            outJob.join()
+                            errJob.join()
+                            fallbackProc.waitFor()
+                        } ?: run {
+                            fallbackProc.destroy()
+                            send(ShellStreamEvent.Stderr("Perintah dihentikan karena melewati batas waktu 10 menit."))
+                            -1
+                        }
+                    }
+                    send(ShellStreamEvent.Completed(code))
+                } catch (e: CancellationException) {
+                    runCatching { fallbackProc.destroy() }
+                    throw e
+                } catch (e: Exception) {
+                    runCatching { fallbackProc.destroy() }
+                    send(ShellStreamEvent.Stderr(e.message ?: "Eksekusi Shizuku gagal."))
+                    send(ShellStreamEvent.Completed(-1))
+                }
+                return@channelFlow
+            }
             val reason = lastBindError?.let { " ($it)" }.orEmpty()
             send(ShellStreamEvent.Stderr("Gagal mengikat Shizuku UserService$reason. Periksa status Shizuku lalu coba lagi."))
             send(ShellStreamEvent.Completed(-1))
@@ -385,4 +447,15 @@ class ShizukuManager(private val context: Context) {
         // Sengaja TIDAK memanggil unbindUserService(remove = true): koneksi dipakai bersama
         // instance lain. Shizuku membersihkan service otomatis saat proses aplikasi berakhir.
     }
+
+    private fun startShizukuProcess(cmd: Array<String>): Process? = runCatching {
+        val method = Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        )
+        method.isAccessible = true
+        method.invoke(null, cmd, null, null) as? Process
+    }.getOrNull()
 }
