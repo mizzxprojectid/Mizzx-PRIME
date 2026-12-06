@@ -389,10 +389,13 @@ class GameSpaceManager(private val context: Context) {
             profile: GamePerformanceProfile,
             fastAnimations: Boolean,
             targetGamePackage: String? = null,
-            enableGameMode: Boolean = true
+            enableGameMode: Boolean = true,
+            animationScaleOverride: String? = null,
+            downscaleFactor: String? = null
         ): String {
             val animScale = when {
                 !enableGameMode -> "1.0"
+                !animationScaleOverride.isNullOrBlank() -> animationScaleOverride
                 fastAnimations && profile == GamePerformanceProfile.PRO_GAMING -> "0.5"
                 fastAnimations && profile == GamePerformanceProfile.BALANCED -> "0.75"
                 else -> "1.0"
@@ -422,6 +425,36 @@ class GameSpaceManager(private val context: Context) {
                 appendLine("run_and_report 'Animator duration scale' settings put global animator_duration_scale $animScale")
                 if (!targetGamePackage.isNullOrBlank()) {
                     appendLine("run_and_report 'Game Mode for $targetGamePackage' cmd game mode $gameModeValue \"$targetGamePackage\"")
+                    if (!enableGameMode || downscaleFactor == "1.0") {
+                        appendLine("wm size reset >/dev/null 2>&1 || true")
+                        appendLine("wm density reset >/dev/null 2>&1 || true")
+                        appendLine("device_config delete game_overlay \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                        appendLine("cmd game downscale disable \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                    } else if (!downscaleFactor.isNullOrBlank()) {
+                        val pct = ((downscaleFactor.toFloatOrNull() ?: 1f) * 100f).toInt().coerceIn(25, 100)
+                        appendLine("am force-stop \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                        appendLine("ds_ok=0")
+                        appendLine("phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1)")
+                        appendLine("if [ -n \"\$phys\" ]; then")
+                        appendLine("  pw=\$(echo \"\$phys\" | cut -dx -f1)")
+                        appendLine("  ph=\$(echo \"\$phys\" | cut -dx -f2)")
+                        appendLine("  nw=\$(( (pw * $pct) / 100 ))")
+                        appendLine("  nh=\$(( (ph * $pct) / 100 ))")
+                        appendLine("  nw=\$(( nw - (nw % 2) ))")
+                        appendLine("  nh=\$(( nh - (nh % 2) ))")
+                        appendLine("  if wm size \"\${nw}x\${nh}\" >/dev/null 2>&1; then")
+                        appendLine("    ds_ok=1")
+                        appendLine("    echo \"Downscale $downscaleFactor: applied (wm size \${nw}x\${nh})\"")
+                        appendLine("    pdpi=\$(wm density 2>/dev/null | sed -n 's/.*Physical density: *\\([0-9]*\\).*/\\1/p' | head -n 1)")
+                        appendLine("    if [ -n \"\$pdpi\" ] && [ \"\$pdpi\" -gt 0 ] 2>/dev/null; then")
+                        appendLine("      ndpi=\$(( (pdpi * $pct) / 100 ))")
+                        appendLine("      if [ \"\$ndpi\" -lt 120 ]; then ndpi=120; fi")
+                        appendLine("      wm density \"\$ndpi\" >/dev/null 2>&1 || true")
+                        appendLine("    fi")
+                        appendLine("  fi")
+                        appendLine("fi")
+                        appendLine("if [ \"\$ds_ok\" -eq 0 ]; then echo 'DOWNSCALE_UNSUPPORTED'; fi")
+                    }
                 }
                 appendLine("if [ \"\$errors\" -ne 0 ]; then echo 'Profile was only partially applied.'; exit 1; fi")
                 appendLine("echo 'Profile applied successfully.'")
