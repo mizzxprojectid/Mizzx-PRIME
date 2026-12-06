@@ -127,6 +127,23 @@ object PrimeStore {
         prefs(ctx).edit().putString("pixel_scale:$pkg", scale).apply()
     }
 
+    // ---------- Whitelist RAM Boost & Keep Screen On ----------
+    fun ramWhitelist(ctx: Context): Set<String> =
+        prefs(ctx).getStringSet("ram_whitelist", emptySet())?.toSet() ?: emptySet()
+
+    fun setRamWhitelisted(ctx: Context, pkg: String, whitelisted: Boolean): Set<String> {
+        val next = ramWhitelist(ctx).toMutableSet().apply { if (whitelisted) add(pkg) else remove(pkg) }
+        prefs(ctx).edit().putStringSet("ram_whitelist", next).apply()
+        return next
+    }
+
+    fun keepScreenOn(ctx: Context, pkg: String): Boolean =
+        prefs(ctx).getBoolean("keep_on:$pkg", false)
+
+    fun setKeepScreenOn(ctx: Context, pkg: String, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean("keep_on:$pkg", enabled).apply()
+    }
+
     // ---------- Crosshair Overlay ----------
     fun loadCrosshairConfig(ctx: Context): CrosshairConfig {
         val p = prefs(ctx)

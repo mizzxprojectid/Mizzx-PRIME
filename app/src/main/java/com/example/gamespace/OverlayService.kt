@@ -72,6 +72,7 @@ class OverlayService : Service() {
         const val EXTRA_SCRIPT_PATHS = "script_paths"
         const val EXTRA_SESSION_TS = "session_ts"
         const val EXTRA_GAME_PKG = "game_pkg"
+        const val EXTRA_KEEP_SCREEN_ON = "keep_screen_on"
         private const val HOT_TEMP_C = 42f
         private const val LOW_BATTERY = 15
 
@@ -88,6 +89,7 @@ class OverlayService : Service() {
     private var crosshairView: View? = null
     @Volatile private var pingMs: Int? = null
     private var params: WindowManager.LayoutParams? = null
+    private var keepScreenOn: Boolean = false
 
     private var statsText: TextView? = null
     private var panel: LinearLayout? = null
@@ -142,6 +144,7 @@ class OverlayService : Service() {
         if (root == null) {
             sessionTs = i?.getLongExtra(EXTRA_SESSION_TS, 0L) ?: 0L
             gamePkg = i?.getStringExtra(EXTRA_GAME_PKG)
+            keepScreenOn = i?.getBooleanExtra(EXTRA_KEEP_SCREEN_ON, false) ?: false
             sessionStartMs = System.currentTimeMillis()
             PrimeLive.clear()
             config = PrimeStore.loadOverlayConfig(this)
@@ -373,7 +376,9 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START

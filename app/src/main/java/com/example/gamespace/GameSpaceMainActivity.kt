@@ -314,6 +314,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                 Intent(activity, OverlayService::class.java)
                     .putExtra(OverlayService.EXTRA_SESSION_TS, ts)
                     .putExtra(OverlayService.EXTRA_GAME_PKG, game.pkg)
+                    .putExtra(OverlayService.EXTRA_KEEP_SCREEN_ON, PrimeStore.keepScreenOn(activity, game.pkg))
             )
         }
         saveHistory(listOf(SessionRecord(game.name, ts, 0, 0, 0, profile, game.pkg)) + sessions)
@@ -928,6 +929,9 @@ fun ModeTabContent(
     toggles: List<Boolean>,
     onToggleChange: (Int, Boolean) -> Unit
 ) {
+    val ctx = LocalContext.current
+    var whitelist by remember { mutableStateOf(PrimeStore.ramWhitelist(ctx)) }
+    var showWhitelistSheet by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().widthIn(max = 720.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -978,6 +982,88 @@ fun ModeTabContent(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = PCard),
+                border = BorderStroke(1.dp, PLine),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Whitelist RAM Boost", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PText)
+                    Text(
+                        if (whitelist.isEmpty()) "Belum ada pengecualian. Aplikasi seperti WhatsApp/Discord bisa ikut dihentikan saat RAM Boost."
+                        else "${whitelist.size} aplikasi dikecualikan agar tetap berjalan saat RAM Boost.",
+                        color = PMuted,
+                        fontSize = 12.sp
+                    )
+                    OutlinedButton(
+                        onClick = { showWhitelistSheet = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PText),
+                        border = BorderStroke(1.dp, PLine)
+                    ) {
+                        Text("Pilih aplikasi whitelist")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showWhitelistSheet) {
+        val installedApps = remember {
+            val pm = ctx.packageManager
+            pm.getInstalledApplications(0)
+                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != ctx.packageName }
+                .map { it.packageName to (runCatching { pm.getApplicationLabel(it).toString() }.getOrDefault(it.packageName)) }
+                .sortedBy { it.second.lowercase() }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showWhitelistSheet = false },
+            containerColor = PCard
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Whitelist RAM Boost", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PText)
+                Text("Centang aplikasi yang tidak boleh dihentikan saat RAM Boost.", color = PMuted, fontSize = 12.sp)
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(installedApps, key = { it.first }) { (pkg, label) ->
+                        val checked = whitelist.contains(pkg)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    whitelist = PrimeStore.setRamWhitelisted(ctx, pkg, !checked)
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    whitelist = PrimeStore.setRamWhitelisted(ctx, pkg, it)
+                                }
+                            )
+                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                Text(label, color = PText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pkg, color = PMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showWhitelistSheet = false },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PText),
+                    border = BorderStroke(1.dp, PLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Selesai") }
             }
         }
     }
@@ -1061,6 +1147,7 @@ fun GameDetailBottomSheet(
     var bright by remember(game.pkg) { mutableStateOf(PrimeStore.brightnessPercent(ctx, game.pkg)) }
     var dns by remember(game.pkg) { mutableStateOf(PrimeStore.dnsPreset(ctx, game.pkg)) }
     var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
+    var keepScreenOn by remember(game.pkg) { mutableStateOf(PrimeStore.keepScreenOn(ctx, game.pkg)) }
     val isFreeFire = game.pkg == FreeFirePackages.FREE_FIRE || game.pkg == FreeFirePackages.FREE_FIRE_MAX
     val savedSensi = remember(game.pkg, sensiVersion) { PrimeStore.loadSensi(ctx, game.pkg) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1173,6 +1260,18 @@ fun GameDetailBottomSheet(
                         PrimeStore.saveCrosshairConfig(ctx, crosshair)
                     }
                 )
+            }
+
+            HorizontalDivider(color = PLine, thickness = 1.dp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Anti-Redup Layar (Keep Screen On)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
+                    Text("Layar tetap menyala selama berada di lobi/game.", color = PMuted, fontSize = 12.sp)
+                }
+                Switch(checked = keepScreenOn, onCheckedChange = {
+                    keepScreenOn = it
+                    PrimeStore.setKeepScreenOn(ctx, game.pkg, it)
+                })
             }
 
             HorizontalDivider(color = PLine, thickness = 1.dp)
@@ -1409,8 +1508,13 @@ fun gameModeOn(ctx: Context, dnd: Boolean, clean: Boolean) {
     }
     if (clean) {
         val am = ctx.getSystemService(ActivityManager::class.java)
+        val whitelist = PrimeStore.ramWhitelist(ctx)
         ctx.packageManager.getInstalledApplications(0)
-            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != ctx.packageName }
+            .filter {
+                (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
+                    it.packageName != ctx.packageName &&
+                    !whitelist.contains(it.packageName)
+            }
             .forEach { am?.killBackgroundProcesses(it.packageName) }
     }
 }
