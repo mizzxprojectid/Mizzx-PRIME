@@ -254,56 +254,6 @@ fun WirelessDebugScreen(
             }
         }
 
-        // Layanan terdeteksi
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Layanan terdeteksi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onRestartDiscovery) { Text("Pindai ulang") }
-            }
-        }
-        if (services.isEmpty()) {
-            item {
-                Text(
-                    "Belum ada layanan. Pastikan Debugging nirkabel aktif dan perangkat tersambung Wi-Fi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(services, key = { "${it.serviceType}:${it.serviceName}" }) { svc ->
-                val isPairing = svc.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (isPairing) "Pairing" else "Koneksi", fontWeight = FontWeight.SemiBold)
-                            Text("${svc.host}:${svc.port}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = {
-                            if (isPairing) {
-                                pairHost = svc.host
-                                pairPort = svc.port.toString()
-                                onClearPairingState()
-                                showPairSheet = true
-                            } else {
-                                onConnect(svc.host, svc.port)
-                            }
-                        }) { Text(if (isPairing) "Pasangkan" else "Hubungkan") }
-                    }
-                }
-            }
-        }
-
         // Log aktivitas
         item {
             Row(
