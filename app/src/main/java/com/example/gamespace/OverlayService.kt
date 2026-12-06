@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -174,7 +175,15 @@ class OverlayService : Service() {
 
     // ---------- Pembuatan tampilan ----------
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
+    private fun effectiveDensity(): Float {
+        val dm = resources.displayMetrics
+        val shortSide = minOf(dm.widthPixels, dm.heightPixels).toFloat()
+        return (shortSide / 380f).coerceAtMost(dm.density).coerceAtLeast(0.5f)
+    }
+
+    private fun dp(v: Int): Int = (v * effectiveDensity()).roundToInt().coerceAtLeast(1)
+
+    private fun spPx(v: Float): Float = v * effectiveDensity()
 
     private fun roundedBg(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
         GradientDrawable().apply {
@@ -187,7 +196,7 @@ class OverlayService : Service() {
     private fun chip(label: String, danger: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
         text = label
         setTextColor(if (danger) RED else Color.WHITE)
-        textSize = 11f
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -217,7 +226,7 @@ class OverlayService : Service() {
         }
         val stats = TextView(ctx).apply {
             setTextColor(Color.WHITE)
-            textSize = config.textSizeSp.toFloat()
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat()))
             typeface = Typeface.MONOSPACE
             text = "FPS --  CPU --\nGPU --  RAM --"
         }
@@ -233,7 +242,7 @@ class OverlayService : Service() {
 
         val alert = TextView(ctx).apply {
             setTextColor(Color.parseColor("#FFB020"))
-            textSize = 10f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
             typeface = Typeface.DEFAULT_BOLD
             visibility = View.GONE
         }
@@ -274,7 +283,7 @@ class OverlayService : Service() {
 
         val outTv = TextView(ctx).apply {
             setTextColor(Color.parseColor("#E6E0E1"))
-            textSize = 10.5f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(false)
             setPadding(dp(8), dp(6), dp(8), dp(6))
@@ -298,7 +307,7 @@ class OverlayService : Service() {
             hint = "shell > perintah"
             setHintTextColor(MUTED)
             setTextColor(Color.WHITE)
-            textSize = 12f
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(12f))
             typeface = Typeface.MONOSPACE
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -630,7 +639,7 @@ class OverlayService : Service() {
         if (config.showTemp) items += "${"%.1f".format(tempC)}°C"
         if (config.showBattery) items += "BAT $batteryPct%"
         statsText?.apply {
-            textSize = config.textSizeSp.toFloat()
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat()))
             text = if (items.isEmpty()) "Overlay kosong" else items.chunked(2).joinToString("\n") { it.joinToString("  ") }
         }
         (root?.background as? GradientDrawable)?.alpha = (config.opacityPercent * 255 / 100).coerceIn(80, 255)
