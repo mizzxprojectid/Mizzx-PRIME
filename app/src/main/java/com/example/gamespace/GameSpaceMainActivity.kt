@@ -1135,7 +1135,7 @@ fun GameDetailBottomSheet(
                     PrimeStore.setPixelScale(ctx, game.pkg, it)
                 }
             )
-            Text("Menurunkan resolusi layar sementara selama bermain agar grafik tampak pixel/ringan di GPU (butuh Overlay & Shizuku aktif). Otomatis menjalankan reset resolusi kembali normal saat Anda keluar dari Overlay.", color = PMuted, fontSize = 12.sp)
+            Text("Menurunkan resolusi render game / layar sementara selama bermain agar grafik tampak pixel/ringan di GPU (butuh Overlay & Shizuku aktif). Otomatis mereset resolusi kembali normal saat Anda keluar dari Overlay.", color = PMuted, fontSize = 12.sp)
 
             HorizontalDivider(color = PLine, thickness = 1.dp)
             Text("Skrip otomatis (.sh)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
