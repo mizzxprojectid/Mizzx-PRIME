@@ -90,7 +90,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
-import com.example.prime.PrimeSwitch
 import com.example.prime.drawLogo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1152,7 +1151,7 @@ fun GameDetailBottomSheet(
                     Text("Crosshair (Titik Bidik)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
                     Text("Tampilkan bidikan di tengah layar selama Overlay aktif.", color = PMuted, fontSize = 12.sp)
                 }
-                PrimeSwitch(checked = crosshair.enabled, onCheckedChange = {
+                Switch(checked = crosshair.enabled, onCheckedChange = {
                     crosshair = crosshair.copy(enabled = it)
                     PrimeStore.saveCrosshairConfig(ctx, crosshair)
                 })
