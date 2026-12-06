@@ -330,6 +330,7 @@ fun ShellBridgeApp(
                     composable<ConnectRoute> {
                         ConnectScreen(
                             shizukuStatus = shizukuStatus,
+                            wirelessConnectionState = connectionState,
                             scriptsCount = scripts.size,
                             isExecuting = isExecuting,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,

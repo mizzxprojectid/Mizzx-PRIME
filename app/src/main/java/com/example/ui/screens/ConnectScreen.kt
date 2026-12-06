@@ -39,11 +39,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.adb.AdbConnectionState
 import com.example.shizuku.ShizukuStatus
 
 @Composable
 fun ConnectScreen(
     shizukuStatus: ShizukuStatus,
+    wirelessConnectionState: AdbConnectionState = AdbConnectionState.Disconnected,
     scriptsCount: Int,
     isExecuting: Boolean,
     onRequestShizukuPermission: () -> Unit,
@@ -65,6 +68,24 @@ fun ConnectScreen(
         shizukuStatus.isReady -> MaterialTheme.colorScheme.primary
         !shizukuStatus.isInstalled -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.tertiary
+    }
+    val shizukuActive = shizukuStatus.isReady
+    val wirelessActive = wirelessConnectionState is AdbConnectionState.Connected
+    val connectionLevel = (if (shizukuActive) 1 else 0) + (if (wirelessActive) 1 else 0)
+    val levelTitle = when (connectionLevel) {
+        2 -> "Level 2 • Dual Engine (Maksimal)"
+        1 -> "Level 1 • Aktif (${if (shizukuActive) "Shizuku" else "Debug Nirkabel"})"
+        else -> "Level 0 • Belum Terhubung"
+    }
+    val levelDesc = when (connectionLevel) {
+        2 -> "Shizuku dan Debug Nirkabel aktif bersamaan. Jalur shell & optimasi berada di level maksimal."
+        1 -> "Satu jalur aktif dan siap menjalankan shell. Aktifkan keduanya untuk mencapai Level 2."
+        else -> "Aktifkan Shizuku atau Debug Nirkabel untuk membuka fitur shell, animasi, dan resolusi pixel."
+    }
+    val levelColor = when (connectionLevel) {
+        2 -> MaterialTheme.colorScheme.primary
+        1 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Box(
@@ -170,12 +191,12 @@ fun ConnectScreen(
                 }
             }
 
-            // Debug Nirkabel (Wireless ADB)
+            // Level Koneksi Gabungan (Shizuku + Debug Nirkabel)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth().testTag("wireless_debug_card"),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                     ),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -183,15 +204,75 @@ fun ConnectScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Level Koneksi",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                color = levelColor.copy(alpha = 0.16f),
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    text = "LV $connectionLevel / 2",
+                                    color = levelColor,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                         Text(
-                            text = "Debug Nirkabel",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            text = levelTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = levelColor
+                        )
+                        LinearProgressIndicator(
+                            progress = { connectionLevel / 2f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = levelColor
                         )
                         Text(
-                            text = "Pairing & koneksi Wireless ADB dengan deteksi otomatis, notifikasi kode, dan log proses.",
+                            text = levelDesc,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    text = "Shizuku: ${if (shizukuActive) "Aktif" else "Mati"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (shizukuActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    text = "Nirkabel: ${if (wirelessActive) "Aktif" else "Mati"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (wirelessActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                         OutlinedButton(
                             onClick = onNavigateToWireless,
                             modifier = Modifier.fillMaxWidth()
