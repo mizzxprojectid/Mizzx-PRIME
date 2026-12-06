@@ -8,7 +8,7 @@ package com.example.license
  * Kunci PRIVAT tidak boleh pernah masuk ke project ini.
  */
 object LicenseConfig {
-    const val PUBLIC_KEY_HEX = "4e4f7b7c39a7b8ab596d0805a16750a7efc1639fa881c632dd9d545e4c0d0177"   // <-- GANTI setelah menjalankan `init`
+    const val PUBLIC_KEY_HEX = "26af5deff0185caca72609c7268d15250dbaf8256f490245dc4ea88c7162fa3c"   // <-- GANTI setelah menjalankan `init`
 
     /** Toleransi mundur jam (ms) sebelum dianggap manipulasi jam. */
     const val CLOCK_ROLLBACK_TOLERANCE_MS = 24L * 60 * 60 * 1000
