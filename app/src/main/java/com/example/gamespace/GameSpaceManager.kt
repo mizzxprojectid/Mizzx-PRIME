@@ -432,6 +432,7 @@ class GameSpaceManager(private val context: Context) {
                         appendLine("cmd game downscale disable \"$targetGamePackage\" >/dev/null 2>&1 || true")
                     } else if (!downscaleFactor.isNullOrBlank()) {
                         val pct = ((downscaleFactor.toFloatOrNull() ?: 1f) * 100f).toInt().coerceIn(25, 100)
+                        val targetDpiPct = if (pct <= 50) 33 else (pct * 80) / 100
                         appendLine("am force-stop \"$targetGamePackage\" >/dev/null 2>&1 || true")
                         appendLine("ds_ok=0")
                         appendLine("phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1)")
@@ -445,6 +446,12 @@ class GameSpaceManager(private val context: Context) {
                         appendLine("  if wm size \"\${nw}x\${nh}\" >/dev/null 2>&1; then")
                         appendLine("    ds_ok=1")
                         appendLine("    echo \"Downscale $downscaleFactor: applied (wm size \${nw}x\${nh})\"")
+                        appendLine("    pdpi=\$(wm density 2>/dev/null | sed -n 's/.*Physical density: *\\([0-9]*\\).*/\\1/p' | head -n 1)")
+                        appendLine("    if [ -n \"\$pdpi\" ] && [ \"\$pdpi\" -gt 0 ] 2>/dev/null; then")
+                        appendLine("      ndpi=\$(( (pdpi * $targetDpiPct) / 100 ))")
+                        appendLine("      if [ \"\$ndpi\" -lt 120 ]; then ndpi=120; fi")
+                        appendLine("      wm density \"\$ndpi\" >/dev/null 2>&1 || true")
+                        appendLine("    fi")
                         appendLine("  fi")
                         appendLine("fi")
                         appendLine("if [ \"\$ds_ok\" -eq 0 ]; then echo 'DOWNSCALE_UNSUPPORTED'; fi")
