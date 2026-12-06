@@ -194,7 +194,7 @@ fun ConnectScreen(
             // Level Koneksi Gabungan (Shizuku + Debug Nirkabel)
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().testTag("wireless_debug_card"),
+                    modifier = Modifier.fillMaxWidth().testTag("shizuku_status_card"),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                     ),
@@ -202,37 +202,50 @@ fun ConnectScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Level Koneksi",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Surface(
-                                color = levelColor.copy(alpha = 0.16f),
-                                shape = MaterialTheme.shapes.small
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "LV $connectionLevel / 2",
-                                    color = levelColor,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    text = "Level Koneksi",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = levelTitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = levelColor
                                 )
                             }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    color = levelColor.copy(alpha = 0.16f),
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = "LV $connectionLevel / 2",
+                                        color = levelColor,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                androidx.compose.material3.IconButton(
+                                    onClick = onRefreshShizuku,
+                                    modifier = Modifier.size(36.dp).testTag("refresh_shizuku_button")
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "Perbarui status")
+                                }
+                            }
                         }
-                        Text(
-                            text = levelTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = levelColor
-                        )
                         LinearProgressIndicator(
                             progress = { connectionLevel / 2f },
                             modifier = Modifier.fillMaxWidth(),
@@ -248,36 +261,79 @@ fun ConnectScreen(
                         ) {
                             Surface(
                                 modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
                                 shape = MaterialTheme.shapes.small
                             ) {
-                                Text(
-                                    text = "Shizuku: ${if (shizukuActive) "Aktif" else "Mati"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (shizukuActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = "Shizuku",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (shizukuActive) "Aktif (${shizukuStatus.privilegeLabel})" else statusText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = statusColor
+                                    )
+                                }
                             }
                             Surface(
                                 modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
                                 shape = MaterialTheme.shapes.small
                             ) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = "Debug Nirkabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (wirelessActive) "Terhubung" else "Belum terhubung",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (wirelessActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (!shizukuStatus.isReady) {
+                            Button(
+                                onClick = if (shizukuStatus.isBinderAlive) {
+                                    onRequestShizukuPermission
+                                } else {
+                                    onOpenShizukuApp
+                                },
+                                enabled = !isExecuting,
+                                modifier = Modifier.fillMaxWidth().testTag("shizuku_primary_action")
+                            ) {
                                 Text(
-                                    text = "Nirkabel: ${if (wirelessActive) "Aktif" else "Mati"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (wirelessActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    when {
+                                        !shizukuStatus.isInstalled -> "Buka aplikasi Shizuku"
+                                        !shizukuStatus.isBinderAlive -> "Aktifkan Shizuku"
+                                        else -> "Minta izin Shizuku"
+                                    },
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = onNavigateToWireless,
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Buka Debug Nirkabel", fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = onOpenShizukuApp,
+                                modifier = Modifier.weight(1f).testTag("open_shizuku_button")
+                            ) {
+                                Text("Buka Shizuku", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onNavigateToWireless,
+                                modifier = Modifier.weight(1f).testTag("wireless_debug_card")
+                            ) {
+                                Text("Debug Nirkabel", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -285,105 +341,6 @@ fun ConnectScreen(
 
             item {
                 DeviceInformationCard(keyFingerprint = null)
-            }
-
-            // 2. Shizuku Status Card at the bottom
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().testTag("shizuku_status_card"),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = statusColor.copy(alpha = 0.14f),
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (shizukuStatus.isReady) {
-                                            Icons.Filled.CheckCircle
-                                        } else {
-                                            Icons.Filled.AdminPanelSettings
-                                        },
-                                        contentDescription = null,
-                                        tint = statusColor,
-                                        modifier = Modifier.size(25.dp)
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f).padding(start = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = "Koneksi Shizuku",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = statusColor
-                                )
-                            }
-                            androidx.compose.material3.IconButton(
-                                onClick = onRefreshShizuku,
-                                modifier = Modifier.testTag("refresh_shizuku_button")
-                            ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = "Perbarui status")
-                            }
-                        }
-
-                        Text(
-                            text = if (shizukuStatus.isReady) {
-                                "Terhubung sebagai ${shizukuStatus.privilegeLabel}. Perintah terminal dan fitur Game Space dapat digunakan."
-                            } else {
-                                "Gunakan aplikasi Shizuku untuk menjalankan layanan dengan metode resminya."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (!shizukuStatus.isReady) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = if (shizukuStatus.isBinderAlive) {
-                                        onRequestShizukuPermission
-                                    } else {
-                                        onOpenShizukuApp
-                                    },
-                                    enabled = !isExecuting,
-                                    modifier = Modifier.fillMaxWidth().testTag("shizuku_primary_action")
-                                ) {
-                                    Text(
-                                        when {
-                                            !shizukuStatus.isInstalled -> "Buka aplikasi Shizuku"
-                                            !shizukuStatus.isBinderAlive -> "Aktifkan Shizuku"
-                                            else -> "Minta izin Shizuku"
-                                        }
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = onOpenShizukuApp,
-                                    modifier = Modifier.fillMaxWidth().testTag("open_shizuku_button")
-                                ) {
-                                    Icon(Icons.Filled.OpenInNew, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Buka aplikasi Shizuku")
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // 3. Setup Steps at the very bottom
