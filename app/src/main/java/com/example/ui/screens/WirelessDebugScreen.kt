@@ -108,18 +108,28 @@ fun WirelessDebugScreen(
         }
     }
 
+    var openDevAfterPermission by remember { mutableStateOf(false) }
+
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) onSendPairingNotification() }
+    ) { granted ->
+        if (granted) onSendPairingNotification()
+        if (openDevAfterPermission) {
+            openDevAfterPermission = false
+            onOpenDeveloperSettings()
+        }
+    }
 
-    fun sendNotification() {
+    fun sendNotification(andOpenDevSettings: Boolean = false) {
         val needPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         if (needPermission) {
+            openDevAfterPermission = andOpenDevSettings
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             onSendPairingNotification()
+            if (andOpenDevSettings) onOpenDeveloperSettings()
         }
     }
 
@@ -207,7 +217,10 @@ fun WirelessDebugScreen(
                         )
                     } else {
                         Text("1. Aktifkan Debugging nirkabel", fontWeight = FontWeight.SemiBold)
-                        OutlinedButton(onClick = onOpenDeveloperSettings, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { sendNotification(andOpenDevSettings = true) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text("Buka Opsi Developer")
                         }
 
