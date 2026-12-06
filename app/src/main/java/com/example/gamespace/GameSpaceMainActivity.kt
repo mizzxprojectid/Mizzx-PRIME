@@ -308,11 +308,18 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         selectedGame = null
         gameModeOn(activity, togglesState[0], togglesState[1])
         val ts = System.currentTimeMillis()
+        if (overlayOn) {
+            ContextCompat.startForegroundService(
+                activity,
+                Intent(activity, OverlayService::class.java)
+                    .putExtra(OverlayService.EXTRA_SESSION_TS, ts)
+                    .putExtra(OverlayService.EXTRA_GAME_PKG, game.pkg)
+            )
+        }
         saveHistory(listOf(SessionRecord(game.name, ts, 0, 0, 0, profile, game.pkg)) + sessions)
 
         val script = PrimeStore.gameScript(activity, game.pkg)
         val animScale = PrimeStore.animScale(activity, game.pkg)
-        val pixelScale = PrimeStore.pixelScale(activity, game.pkg)
         val tuning = when (profile) {
             "Hemat" -> GamePerformanceProfile.BATTERY_SAVER
             "Turbo" -> GamePerformanceProfile.PRO_GAMING
@@ -323,10 +330,10 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
             try {
                 // Profil performa hanya diterapkan bila overlay aktif, karena overlay yang memulihkannya saat sesi selesai.
                 val applyTuning = overlayOn && sh.isPrivileged()
-                if (!applyTuning && (animScale != "1.0" || pixelScale != "1.0")) {
+                if (!applyTuning && animScale != "1.0") {
                     Toast.makeText(
                         activity,
-                        "Aktifkan Overlay & Shizuku agar animasi/resolusi pixel diterapkan.",
+                        "Aktifkan Overlay & Shizuku agar skala animasi diterapkan.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -341,40 +348,15 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                                     fastAnimations = false,
                                     targetGamePackage = game.pkg,
                                     enableGameMode = true,
-                                    animationScaleOverride = animScale,
-                                    downscaleFactor = pixelScale
+                                    animationScaleOverride = animScale
                                 )
-                            ).collect { line -> tuningOutput.append(line).append('\n') }
+                            ).collect { }
                         }
                         script?.let { sh.runScript(it.content).collect { } }
-                    }
-                    if (applyTuning && pixelScale != "1.0") {
-                        val outStr = tuningOutput.toString()
-                        if (outStr.contains("DOWNSCALE_UNSUPPORTED")) {
-                            Toast.makeText(
-                                activity,
-                                "HP/ROM ini tidak mendukung downscale resolusi game.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else if (outStr.contains("Downscale ")) {
-                            Toast.makeText(
-                                activity,
-                                "Resolusi pixel (${pixelScale}x) diterapkan.",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
                     }
                 }
             } finally {
                 sh.dispose()
-            }
-            if (overlayOn) {
-                ContextCompat.startForegroundService(
-                    activity,
-                    Intent(activity, OverlayService::class.java)
-                        .putExtra(OverlayService.EXTRA_SESSION_TS, ts)
-                        .putExtra(OverlayService.EXTRA_GAME_PKG, game.pkg)
-                )
             }
             val launchIntent = activity.packageManager.getLaunchIntentForPackage(game.pkg)
             if (launchIntent != null) {
@@ -1070,7 +1052,6 @@ fun GameDetailBottomSheet(
     val ctx = LocalContext.current
     var script by remember(game.pkg) { mutableStateOf(PrimeStore.gameScript(ctx, game.pkg)) }
     var animScale by remember(game.pkg) { mutableStateOf(PrimeStore.animScale(ctx, game.pkg)) }
-    var pixelScale by remember(game.pkg) { mutableStateOf(PrimeStore.pixelScale(ctx, game.pkg)) }
     val isFreeFire = game.pkg == FreeFirePackages.FREE_FIRE || game.pkg == FreeFirePackages.FREE_FIRE_MAX
     val savedSensi = remember(game.pkg, sensiVersion) { PrimeStore.loadSensi(ctx, game.pkg) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1124,18 +1105,6 @@ fun GameDetailBottomSheet(
                 }
             )
             Text("Mengatur kecepatan animasi sistem saat game aktif (otomatis kembali 1x saat selesai).", color = PMuted, fontSize = 12.sp)
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Text("Tekstur / Resolusi pixel", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-            OptionChipRow(
-                options = listOf("1.0" to "Asli", "0.75" to "Ringan", "0.5" to "Pixel", "0.35" to "Minecraft"),
-                selected = pixelScale,
-                onSelect = {
-                    pixelScale = it
-                    PrimeStore.setPixelScale(ctx, game.pkg, it)
-                }
-            )
-            Text("Menurunkan resolusi layar sementara selama bermain agar grafik tampak pixel/ringan di GPU (butuh Overlay & Shizuku aktif). Otomatis menjalankan reset resolusi kembali normal saat Anda keluar dari Overlay.", color = PMuted, fontSize = 12.sp)
 
             HorizontalDivider(color = PLine, thickness = 1.dp)
             Text("Skrip otomatis (.sh)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
