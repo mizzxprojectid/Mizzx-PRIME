@@ -234,17 +234,10 @@ fun WirelessDebugScreen(
                     }
 
                     Text(if (wirelessSupported) "3. Hubungkan" else "Hubungkan", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = connectService != null && !connected,
-                            onClick = { connectService?.let { onConnect(it.host, it.port) } },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Hubungkan otomatis") }
-                        OutlinedButton(
-                            onClick = { showConnectSheet = true },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Manual") }
-                    }
+                    Button(
+                        onClick = { showConnectSheet = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hubungkan manual") }
                     if (connected) {
                         OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
                             Text("Putuskan sesi")
@@ -254,35 +247,6 @@ fun WirelessDebugScreen(
             }
         }
 
-        // Log aktivitas
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Aktivitas proses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onClearActivity) { Text("Bersihkan") }
-            }
-        }
-        if (activity.isEmpty()) {
-            item {
-                Text(
-                    "Belum ada aktivitas.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(activity.asReversed()) { line ->
-                Text(
-                    text = line,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
     }
 
     if (showPairSheet) {
