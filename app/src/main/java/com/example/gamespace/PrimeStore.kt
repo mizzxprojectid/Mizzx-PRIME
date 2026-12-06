@@ -101,6 +101,21 @@ object PrimeStore {
         prefs(ctx).edit().remove("gscript:$pkg").remove("gscript_name:$pkg").apply()
     }
 
+    // ---------- Skala Animasi & Tekstur Pixel per game ----------
+    fun animScale(ctx: Context, pkg: String): String =
+        prefs(ctx).getString("anim_scale:$pkg", "1.0") ?: "1.0"
+
+    fun setAnimScale(ctx: Context, pkg: String, scale: String) {
+        prefs(ctx).edit().putString("anim_scale:$pkg", scale).apply()
+    }
+
+    fun pixelScale(ctx: Context, pkg: String): String =
+        prefs(ctx).getString("pixel_scale:$pkg", "1.0") ?: "1.0"
+
+    fun setPixelScale(ctx: Context, pkg: String, scale: String) {
+        prefs(ctx).edit().putString("pixel_scale:$pkg", scale).apply()
+    }
+
     // ---------- Sensitivitas Free Fire ----------
     fun saveSensi(ctx: Context, pkg: String, rec: SensitivityRecommendation) {
         runCatching { prefs(ctx).edit().putString("sensi:$pkg", json.encodeToString(rec)).apply() }

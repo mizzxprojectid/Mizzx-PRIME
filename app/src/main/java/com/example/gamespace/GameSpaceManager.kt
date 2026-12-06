@@ -389,10 +389,13 @@ class GameSpaceManager(private val context: Context) {
             profile: GamePerformanceProfile,
             fastAnimations: Boolean,
             targetGamePackage: String? = null,
-            enableGameMode: Boolean = true
+            enableGameMode: Boolean = true,
+            animationScaleOverride: String? = null,
+            downscaleFactor: String? = null
         ): String {
             val animScale = when {
                 !enableGameMode -> "1.0"
+                !animationScaleOverride.isNullOrBlank() -> animationScaleOverride
                 fastAnimations && profile == GamePerformanceProfile.PRO_GAMING -> "0.5"
                 fastAnimations && profile == GamePerformanceProfile.BALANCED -> "0.75"
                 else -> "1.0"
@@ -422,6 +425,13 @@ class GameSpaceManager(private val context: Context) {
                 appendLine("run_and_report 'Animator duration scale' settings put global animator_duration_scale $animScale")
                 if (!targetGamePackage.isNullOrBlank()) {
                     appendLine("run_and_report 'Game Mode for $targetGamePackage' cmd game mode $gameModeValue \"$targetGamePackage\"")
+                    if (!enableGameMode || downscaleFactor == "1.0") {
+                        appendLine("device_config delete game_overlay \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                        appendLine("cmd game downscale disable \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                    } else if (!downscaleFactor.isNullOrBlank()) {
+                        appendLine("device_config put game_overlay \"$targetGamePackage\" mode=2,downscaleFactor=$downscaleFactor:mode=3,downscaleFactor=$downscaleFactor >/dev/null 2>&1 || true")
+                        appendLine("cmd game downscale $downscaleFactor \"$targetGamePackage\" >/dev/null 2>&1 || true")
+                    }
                 }
                 appendLine("if [ \"\$errors\" -ne 0 ]; then echo 'Profile was only partially applied.'; exit 1; fi")
                 appendLine("echo 'Profile applied successfully.'")
