@@ -922,6 +922,7 @@ private fun ProfilePicker(selected: String, onSelect: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModeTabContent(
     globalProfile: String,
