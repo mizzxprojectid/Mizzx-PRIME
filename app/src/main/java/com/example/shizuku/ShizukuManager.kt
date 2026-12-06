@@ -7,10 +7,15 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import com.example.BuildConfig
 import com.example.adb.ShellStreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
@@ -20,8 +25,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
@@ -65,7 +68,15 @@ class ShizukuManager(private val context: Context) {
         @Volatile private var pendingBind: CompletableDeferred<IShellUserService?>? = null
         @Volatile private var lastBindError: String? = null
         private var sharedArgs: Shizuku.UserServiceArgs? = null
-        private val bindMutex = Mutex()
+        private const val FAIL_COOLDOWN_MS = 12_000L
+        private val bindScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val bindLock = Any()
+        @Volatile private var bindJob: Deferred<IShellUserService?>? = null
+        @Volatile private var failedUntil = 0L
+
+        private fun resetBindCooldown() {
+            failedUntil = 0L
+        }
         private val stateListeners = CopyOnWriteArraySet<() -> Unit>()
 
         private fun notifyState() {
@@ -125,6 +136,7 @@ class ShizukuManager(private val context: Context) {
     private val stateListener: () -> Unit = { refreshStatus() }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        resetBindCooldown()
         refreshStatus()
     }
 
@@ -186,6 +198,7 @@ class ShizukuManager(private val context: Context) {
     }
 
     fun requestPermission(): Boolean {
+        resetBindCooldown()
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             refreshStatus()
             return false
@@ -210,6 +223,7 @@ class ShizukuManager(private val context: Context) {
     }
 
     fun openShizukuApp(): Boolean {
+        resetBindCooldown()
         val intent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
@@ -218,27 +232,39 @@ class ShizukuManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private suspend fun getOrBindUserService(): IShellUserService? = bindMutex.withLock {
+    private suspend fun getOrBindUserService(): IShellUserService? {
         sharedService?.let { existing ->
             if (runCatching { existing.asBinder().pingBinder() }.getOrDefault(false)) {
-                return@withLock existing
+                return existing
             }
             sharedService = null
         }
 
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             lastBindError = "binder Shizuku tidak aktif"
-            return@withLock null
+            return null
         }
         if (runCatching { Shizuku.checkSelfPermission() }.getOrNull() != PackageManager.PERMISSION_GRANTED) {
             lastBindError = "izin Shizuku belum diberikan"
-            return@withLock null
+            return null
         }
         if (runCatching { Shizuku.isPreV11() }.getOrDefault(true)) {
             lastBindError = "versi Shizuku terlalu lama, perbarui aplikasi Shizuku"
-            return@withLock null
+            return null
         }
 
+        // Setelah gagal, tolak cepat supaya poller (overlay/FPS) tidak menumpuk antrean bind.
+        if (SystemClock.elapsedRealtime() < failedUntil) return null
+
+        // Hanya satu proses bind yang berjalan; berjalan di scope sendiri sehingga
+        // timeout/pembatalan pemanggil tidak ikut membatalkan bind.
+        val job = synchronized(bindLock) {
+            bindJob?.takeIf { it.isActive } ?: bindScope.async { performBind() }.also { bindJob = it }
+        }
+        return job.await()
+    }
+
+    private suspend fun performBind(): IShellUserService? {
         val args = userServiceArgs(context)
         for (attempt in 0..1) {
             lastBindError = null
@@ -257,14 +283,14 @@ class ShizukuManager(private val context: Context) {
             val bound = withTimeoutOrNull(timeoutMs) { deferred.await() }
             if (pendingBind === deferred) pendingBind = null
             if (bound != null) {
+                failedUntil = 0L
                 refreshStatus()
-                return@withLock bound
+                return bound
             }
             if (lastBindError == null) {
                 lastBindError = "timeout ${timeoutMs / 1000} detik menunggu proses UserService"
             }
 
-            // Bersihkan ikatan yang menggantung lalu coba sekali lagi dengan proses baru.
             if (attempt == 0) {
                 withContext(NonCancellable + Dispatchers.Main) {
                     runCatching { Shizuku.unbindUserService(args, sharedConnection, true) }
@@ -272,8 +298,9 @@ class ShizukuManager(private val context: Context) {
                 delay(500L)
             }
         }
+        failedUntil = SystemClock.elapsedRealtime() + FAIL_COOLDOWN_MS
         refreshStatus()
-        null
+        return null
     }
 
     fun executeCommand(command: String): Flow<ShellStreamEvent> =
