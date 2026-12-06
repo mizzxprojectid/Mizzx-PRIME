@@ -43,80 +43,91 @@ class AdbPairingClient(private val keyManager: AdbKeyManager) {
             return@withContext PairingResult.Failure("Kode pairing harus berupa 6 digit angka")
         }
 
-        var sslSocket: SSLSocket? = null
-        try {
-            val sslContext = keyManager.createTlsContext()
-            val rawSocket = sslContext.socketFactory.createSocket() as SSLSocket
-            rawSocket.soTimeout = 15_000
-            rawSocket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            rawSocket.enabledProtocols = rawSocket.supportedProtocols
-                .filter { it == "TLSv1.3" || it == "TLSv1.2" }
-                .toTypedArray()
-            rawSocket.startHandshake()
-            sslSocket = rawSocket
+        val sanitizedHost = AdbProtocol.sanitizeHost(host)
+        val hostsToTry = mutableListOf(sanitizedHost)
+        if (sanitizedHost != "127.0.0.1" && sanitizedHost != "localhost") {
+            hostsToTry.add("127.0.0.1")
+        }
 
-            val keyingMaterial = Conscrypt.exportKeyingMaterial(
-                rawSocket,
-                TLS_EXPORT_LABEL,
-                null,
-                TLS_EXPORT_LEN
-            ) ?: return@withContext PairingResult.Failure("Gagal mengekspor TLS keying material dari sesi pairing")
-
-            val codeBytes = cleanCode.toByteArray(Charsets.UTF_8)
-            val password = ByteArray(codeBytes.size + keyingMaterial.size)
-            System.arraycopy(codeBytes, 0, password, 0, codeBytes.size)
-            System.arraycopy(keyingMaterial, 0, password, codeBytes.size, keyingMaterial.size)
-
-            val spake2 = Spake2Ed25519(password)
-            val ourSpakeMsg = spake2.generateMessage()
-
-            val output = DataOutputStream(rawSocket.outputStream)
-            val input = DataInputStream(rawSocket.inputStream)
-
-            // 1. Exchange SPAKE2 messages
-            writePacket(output, TYPE_SPAKE2_MSG, ourSpakeMsg)
-            val (peerType, theirSpakeMsg) = readPacket(input)
-            if (peerType != TYPE_SPAKE2_MSG) {
-                return@withContext PairingResult.Failure("Protokol tidak sesuai: mengharapkan SPAKE2_MSG")
-            }
-
-            val sharedSecret = spake2.processMessage(theirSpakeMsg)
-            val aesKey = Spake2Ed25519.deriveAes128Key(sharedSecret)
-            val aesKeySpec = SecretKeySpec(aesKey, "AES")
-
-            // 2. Build PeerInfo (8192 bytes) containing ADB RSA public key
-            val peerInfoOut = ByteArray(PEER_INFO_SIZE)
-            peerInfoOut[0] = PEER_TYPE_ADB_RSA_PUB_KEY
-            val pubKeyBytes = keyManager.getAdbPublicKeyPayload()
-            val copyLen = minOf(pubKeyBytes.size, PEER_INFO_SIZE - 1)
-            System.arraycopy(pubKeyBytes, 0, peerInfoOut, 1, copyLen)
-
-            // Encrypt with AES-128-GCM (sequence nonce 0)
-            val encryptedPeerInfo = encryptGcm(aesKeySpec, sequence = 0L, plaintext = peerInfoOut)
-            writePacket(output, TYPE_PEER_INFO, encryptedPeerInfo)
-
-            // 3. Receive & decrypt server's PeerInfo
-            val (infoType, encryptedServerPeerInfo) = readPacket(input)
-            if (infoType != TYPE_PEER_INFO) {
-                return@withContext PairingResult.Failure("Protokol tidak sesuai: mengharapkan PEER_INFO")
-            }
-
-            val decryptedServerInfo = try {
-                decryptGcm(aesKeySpec, sequence = 0L, ciphertext = encryptedServerPeerInfo)
-            } catch (e: Exception) {
-                return@withContext PairingResult.Failure("Kode pairing salah atau otentikasi GCM gagal")
-            }
-
-            val guidOrKey = extractPeerDescriptor(decryptedServerInfo)
-            PairingResult.Success(guidOrKey)
-        } catch (e: Exception) {
-            PairingResult.Failure(e.message ?: "Gagal melakukan pairing nirkabel")
-        } finally {
+        var lastException: Exception? = null
+        for (candidateHost in hostsToTry) {
+            var sslSocket: SSLSocket? = null
             try {
-                sslSocket?.close()
-            } catch (_: Exception) {
+                val sslContext = keyManager.createTlsContext()
+                val rawSocket = sslContext.socketFactory.createSocket() as SSLSocket
+                rawSocket.soTimeout = 15_000
+                val timeoutMs = if (hostsToTry.size > 1) 4000 else CONNECT_TIMEOUT_MS
+                rawSocket.connect(InetSocketAddress(candidateHost, port), timeoutMs)
+                rawSocket.enabledProtocols = rawSocket.supportedProtocols
+                    .filter { it == "TLSv1.3" || it == "TLSv1.2" }
+                    .toTypedArray()
+                rawSocket.startHandshake()
+                sslSocket = rawSocket
+
+                val keyingMaterial = Conscrypt.exportKeyingMaterial(
+                    rawSocket,
+                    TLS_EXPORT_LABEL,
+                    null,
+                    TLS_EXPORT_LEN
+                ) ?: return@withContext PairingResult.Failure("Gagal mengekspor TLS keying material dari sesi pairing")
+
+                val codeBytes = cleanCode.toByteArray(Charsets.UTF_8)
+                val password = ByteArray(codeBytes.size + keyingMaterial.size)
+                System.arraycopy(codeBytes, 0, password, 0, codeBytes.size)
+                System.arraycopy(keyingMaterial, 0, password, codeBytes.size, keyingMaterial.size)
+
+                val spake2 = Spake2Ed25519(password)
+                val ourSpakeMsg = spake2.generateMessage()
+
+                val output = DataOutputStream(rawSocket.outputStream)
+                val input = DataInputStream(rawSocket.inputStream)
+
+                // 1. Exchange SPAKE2 messages
+                writePacket(output, TYPE_SPAKE2_MSG, ourSpakeMsg)
+                val (peerType, theirSpakeMsg) = readPacket(input)
+                if (peerType != TYPE_SPAKE2_MSG) {
+                    return@withContext PairingResult.Failure("Protokol tidak sesuai: mengharapkan SPAKE2_MSG")
+                }
+
+                val sharedSecret = spake2.processMessage(theirSpakeMsg)
+                val aesKey = Spake2Ed25519.deriveAes128Key(sharedSecret)
+                val aesKeySpec = SecretKeySpec(aesKey, "AES")
+
+                // 2. Build PeerInfo (8192 bytes) containing ADB RSA public key
+                val peerInfoOut = ByteArray(PEER_INFO_SIZE)
+                peerInfoOut[0] = PEER_TYPE_ADB_RSA_PUB_KEY
+                val pubKeyBytes = keyManager.getAdbPublicKeyPayload()
+                val copyLen = minOf(pubKeyBytes.size, PEER_INFO_SIZE - 1)
+                System.arraycopy(pubKeyBytes, 0, peerInfoOut, 1, copyLen)
+
+                // Encrypt with AES-128-GCM (sequence nonce 0)
+                val encryptedPeerInfo = encryptGcm(aesKeySpec, sequence = 0L, plaintext = peerInfoOut)
+                writePacket(output, TYPE_PEER_INFO, encryptedPeerInfo)
+
+                // 3. Receive & decrypt server's PeerInfo
+                val (infoType, encryptedServerPeerInfo) = readPacket(input)
+                if (infoType != TYPE_PEER_INFO) {
+                    return@withContext PairingResult.Failure("Protokol tidak sesuai: mengharapkan PEER_INFO")
+                }
+
+                val decryptedServerInfo = try {
+                    decryptGcm(aesKeySpec, sequence = 0L, ciphertext = encryptedServerPeerInfo)
+                } catch (e: Exception) {
+                    return@withContext PairingResult.Failure("Kode pairing salah atau otentikasi GCM gagal")
+                }
+
+                val guidOrKey = extractPeerDescriptor(decryptedServerInfo)
+                return@withContext PairingResult.Success(guidOrKey)
+            } catch (e: Exception) {
+                lastException = e
+            } finally {
+                try {
+                    sslSocket?.close()
+                } catch (_: Exception) {
+                }
             }
         }
+        PairingResult.Failure(lastException?.message ?: "Gagal melakukan pairing nirkabel")
     }
 
     private fun writePacket(out: DataOutputStream, type: Byte, payload: ByteArray) {

@@ -13,9 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -73,6 +75,7 @@ class AdbClient(private val keyManager: AdbKeyManager) {
     private data class StreamSession(
         val localId: Int,
         val openedDeferred: CompletableDeferred<Int> = CompletableDeferred(),
+        val writeAck: Channel<Unit> = Channel(Channel.UNLIMITED),
         val incoming: Channel<StreamPacket> = Channel(Channel.UNLIMITED)
     )
 
@@ -85,142 +88,156 @@ class AdbClient(private val keyManager: AdbKeyManager) {
 
     suspend fun connect(host: String, port: Int): Result<AdbConnectionState.Connected> = withContext(Dispatchers.IO) {
         disconnect()
-        _connectionState.value = AdbConnectionState.Connecting(host, port)
+        val sanitizedHost = AdbProtocol.sanitizeHost(host)
+        _connectionState.value = AdbConnectionState.Connecting(sanitizedHost, port)
 
-        try {
-            val rawSocket = Socket()
-            rawSocket.tcpNoDelay = true
-            rawSocket.soTimeout = 15_000
-            rawSocket.connect(InetSocketAddress(host, port), 8000)
+        val hostsToTry = mutableListOf(sanitizedHost)
+        if (sanitizedHost != "127.0.0.1" && sanitizedHost != "localhost") {
+            hostsToTry.add("127.0.0.1")
+        }
 
-            var activeSocket: Socket = rawSocket
-            var input = DataInputStream(activeSocket.getInputStream())
-            var output = activeSocket.getOutputStream()
-            var isTls = false
-            var sentPubKey = false
+        var lastException: Exception? = null
+        for (candidateHost in hostsToTry) {
+            var rawSocket: Socket? = null
+            try {
+                rawSocket = Socket()
+                rawSocket.tcpNoDelay = true
+                rawSocket.soTimeout = 15_000
+                val timeoutMs = if (hostsToTry.size > 1) 4000 else 8000
+                rawSocket.connect(InetSocketAddress(candidateHost, port), timeoutMs)
 
-            // Initiate CNXN handshake
-            AdbProtocol.writePacket(
-                output,
-                AdbProtocol.A_CNXN,
-                AdbProtocol.A_VERSION,
-                AdbProtocol.MAX_PAYLOAD,
-                AdbProtocol.HOST_BANNER.toByteArray(Charsets.UTF_8)
-            )
+                var activeSocket: Socket = rawSocket
+                var input = DataInputStream(activeSocket.getInputStream())
+                var output = activeSocket.getOutputStream()
+                var isTls = false
+                var sentPubKey = false
 
-            var deviceBanner = ""
-            while (true) {
-                val packet = AdbProtocol.readPacket(input)
-                when (packet.command) {
-                    AdbProtocol.A_STLS -> {
-                        // Acknowledge STLS and upgrade raw socket to TLS 1.3
-                        AdbProtocol.writePacket(
-                            output,
-                            AdbProtocol.A_STLS,
-                            AdbProtocol.A_STLS_VERSION,
-                            0
-                        )
-                        val sslContext = keyManager.createTlsContext()
-                        val sslSocket = sslContext.socketFactory.createSocket(
-                            rawSocket,
-                            host,
-                            port,
-                            true
-                        ) as SSLSocket
-                        sslSocket.useClientMode = true
-                        sslSocket.enabledProtocols = sslSocket.supportedProtocols
-                            .filter { it == "TLSv1.3" || it == "TLSv1.2" }
-                            .toTypedArray()
-                        try {
-                            sslSocket.startHandshake()
-                        } catch (sslErr: Exception) {
-                            val msg = sslErr.message.orEmpty()
-                            if (msg.contains("CERTIFICATE_UNKNOWN", ignoreCase = true)) {
-                                throw java.io.IOException(
-                                    "Sertifikat ADB ditolak perangkat (perlu Pairing ulang). Buka Opsi Developer -> Debugging nirkabel -> Pasangkan perangkat dengan kode pairing, lalu coba hubungkan lagi.",
-                                    sslErr
-                                )
+                // Initiate CNXN handshake
+                AdbProtocol.writePacket(
+                    output,
+                    AdbProtocol.A_CNXN,
+                    AdbProtocol.A_VERSION,
+                    AdbProtocol.MAX_PAYLOAD,
+                    AdbProtocol.HOST_BANNER.toByteArray(Charsets.UTF_8)
+                )
+
+                var deviceBanner = ""
+                while (true) {
+                    val packet = AdbProtocol.readPacket(input)
+                    when (packet.command) {
+                        AdbProtocol.A_STLS -> {
+                            // Acknowledge STLS and upgrade raw socket to TLS 1.3
+                            AdbProtocol.writePacket(
+                                output,
+                                AdbProtocol.A_STLS,
+                                AdbProtocol.A_STLS_VERSION,
+                                0
+                            )
+                            val sslContext = keyManager.createTlsContext()
+                            val sslSocket = sslContext.socketFactory.createSocket(
+                                rawSocket,
+                                candidateHost,
+                                port,
+                                true
+                            ) as SSLSocket
+                            sslSocket.useClientMode = true
+                            sslSocket.enabledProtocols = sslSocket.supportedProtocols
+                                .filter { it == "TLSv1.3" || it == "TLSv1.2" }
+                                .toTypedArray()
+                            try {
+                                sslSocket.startHandshake()
+                            } catch (sslErr: Exception) {
+                                val msg = sslErr.message.orEmpty()
+                                if (msg.contains("CERTIFICATE_UNKNOWN", ignoreCase = true)) {
+                                    throw java.io.IOException(
+                                        "Sertifikat ADB ditolak perangkat (perlu Pairing ulang). Buka Opsi Developer -> Debugging nirkabel -> Pasangkan perangkat dengan kode pairing, lalu coba hubungkan lagi.",
+                                        sslErr
+                                    )
+                                }
+                                throw sslErr
                             }
-                            throw sslErr
+
+                            activeSocket = sslSocket
+                            input = DataInputStream(sslSocket.getInputStream())
+                            output = sslSocket.getOutputStream()
+                            isTls = true
                         }
 
-                        activeSocket = sslSocket
-                        input = DataInputStream(sslSocket.getInputStream())
-                        output = sslSocket.getOutputStream()
-                        isTls = true
-                    }
-
-                    AdbProtocol.A_AUTH -> {
-                        if (packet.arg0 == AdbProtocol.ADB_AUTH_TOKEN) {
-                            if (!sentPubKey) {
-                                val signature = keyManager.signAuthToken(packet.payload)
-                                AdbProtocol.writePacket(
-                                    output,
-                                    AdbProtocol.A_AUTH,
-                                    AdbProtocol.ADB_AUTH_SIGNATURE,
-                                    0,
-                                    signature
-                                )
-                                sentPubKey = true
-                            } else {
-                                val pubKey = keyManager.getAdbPublicKeyPayload()
-                                AdbProtocol.writePacket(
-                                    output,
-                                    AdbProtocol.A_AUTH,
-                                    AdbProtocol.ADB_AUTH_RSAPUBLICKEY,
-                                    0,
-                                    pubKey
-                                )
+                        AdbProtocol.A_AUTH -> {
+                            if (packet.arg0 == AdbProtocol.ADB_AUTH_TOKEN) {
+                                if (!sentPubKey) {
+                                    val signature = keyManager.signAuthToken(packet.payload)
+                                    AdbProtocol.writePacket(
+                                        output,
+                                        AdbProtocol.A_AUTH,
+                                        AdbProtocol.ADB_AUTH_SIGNATURE,
+                                        0,
+                                        signature
+                                    )
+                                    sentPubKey = true
+                                } else {
+                                    val pubKey = keyManager.getAdbPublicKeyPayload()
+                                    AdbProtocol.writePacket(
+                                        output,
+                                        AdbProtocol.A_AUTH,
+                                        AdbProtocol.ADB_AUTH_RSAPUBLICKEY,
+                                        0,
+                                        pubKey
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    AdbProtocol.A_CNXN -> {
-                        deviceBanner = String(packet.payload, Charsets.UTF_8).trimEnd('\u0000')
-                        break
-                    }
+                        AdbProtocol.A_CNXN -> {
+                            deviceBanner = String(packet.payload, Charsets.UTF_8).trimEnd('\u0000')
+                            break
+                        }
 
-                    else -> {
-                        throw IllegalStateException("Respons handshake ADB tidak terduga: 0x${packet.command.toString(16)}")
+                        else -> {
+                            throw IllegalStateException("Respons handshake ADB tidak terduga: 0x${packet.command.toString(16)}")
+                        }
                     }
                 }
-            }
 
-            // Connected! Clear read timeout for long-lived multiplexed stream reader
-            activeSocket.soTimeout = 0
-            socket = activeSocket
-            outputStream = output
+                // Connected! Clear read timeout for long-lived multiplexed stream reader
+                activeSocket.soTimeout = 0
+                socket = activeSocket
+                outputStream = output
 
-            val supportsShellV2 = deviceBanner.contains("shell_v2")
-            var connectedState = AdbConnectionState.Connected(
-                host = host,
-                port = port,
-                isTls = isTls,
-                deviceBanner = deviceBanner,
-                supportsShellV2 = supportsShellV2
-            )
-            _connectionState.value = connectedState
-
-            startReaderLoop(input)
-
-            // Fetch device model & Android version safely
-            val probe = runCatching {
-                executeCommandToString("getprop ro.product.model; getprop ro.build.version.release")
-            }.getOrNull()
-            if (!probe.isNullOrBlank()) {
-                val lines = probe.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                connectedState = connectedState.copy(
-                    deviceModel = lines.getOrNull(0).orEmpty(),
-                    androidVersion = lines.getOrNull(1).orEmpty()
+                val supportsShellV2 = deviceBanner.contains("shell_v2")
+                var connectedState = AdbConnectionState.Connected(
+                    host = candidateHost,
+                    port = port,
+                    isTls = isTls,
+                    deviceBanner = deviceBanner,
+                    supportsShellV2 = supportsShellV2
                 )
                 _connectionState.value = connectedState
-            }
 
-            Result.success(connectedState)
-        } catch (e: Exception) {
-            disconnectInternal(AdbConnectionState.Error(e.message ?: "Gagal terhubung ke Wireless Debugging ADB"))
-            Result.failure(e)
+                startReaderLoop(input)
+
+                // Fetch device model & Android version safely
+                val probe = runCatching {
+                    executeCommandToString("getprop ro.product.model; getprop ro.build.version.release")
+                }.getOrNull()
+                if (!probe.isNullOrBlank()) {
+                    val lines = probe.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    connectedState = connectedState.copy(
+                        deviceModel = lines.getOrNull(0).orEmpty(),
+                        androidVersion = lines.getOrNull(1).orEmpty()
+                    )
+                    _connectionState.value = connectedState
+                }
+
+                return@withContext Result.success(connectedState)
+            } catch (e: Exception) {
+                lastException = e
+                runCatching { rawSocket?.close() }
+            }
         }
+        val err = lastException ?: IllegalStateException("Gagal terhubung ke Wireless Debugging ADB")
+        disconnectInternal(AdbConnectionState.Error(err.message ?: "Gagal terhubung ke Wireless Debugging ADB"))
+        Result.failure(err)
     }
 
     private fun startReaderLoop(input: DataInputStream) {
@@ -233,7 +250,10 @@ class AdbClient(private val keyManager: AdbKeyManager) {
                         AdbProtocol.A_OKAY -> {
                             val localId = packet.arg1
                             val remoteId = packet.arg0
-                            activeStreams[localId]?.openedDeferred?.complete(remoteId)
+                            val session = activeStreams[localId]
+                            if (session != null && !session.openedDeferred.complete(remoteId)) {
+                                session.writeAck.trySend(Unit)
+                            }
                         }
 
                         AdbProtocol.A_WRTE -> {
@@ -251,7 +271,10 @@ class AdbClient(private val keyManager: AdbKeyManager) {
                             val remoteId = packet.arg0
                             val session = activeStreams.remove(localId)
                             if (session != null) {
-                                session.openedDeferred.cancel()
+                                session.openedDeferred.completeExceptionally(
+                                    IOException("Stream ADB ditutup oleh perangkat")
+                                )
+                                session.writeAck.close()
                                 session.incoming.trySend(StreamPacket.Closed)
                                 session.incoming.close()
                                 runCatching {
@@ -352,13 +375,15 @@ class AdbClient(private val keyManager: AdbKeyManager) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            send(ShellStreamEvent.Stderr("Kesalahan eksekusi: ${e.message ?: "Tidak diketahui"}"))
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
+            send(ShellStreamEvent.Stderr("Kesalahan eksekusi: $detail"))
             send(ShellStreamEvent.Completed(-1))
         } finally {
             activeStreams.remove(localId)
+            session.writeAck.close()
             session.incoming.close()
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     /**
      * Executes a full `.sh` shell script safely over the secure ADB connection.
@@ -391,19 +416,27 @@ class AdbClient(private val keyManager: AdbKeyManager) {
             writeSynchronized(AdbProtocol.A_OPEN, localId, 0, service.toByteArray(Charsets.UTF_8))
             val remoteId = session.openedDeferred.await()
 
-            // Stream script bytes via SHELL_ID_STDIN in safe 32 KiB chunks, then send SHELL_ID_CLOSE_STDIN
+            // Stream script bytes via SHELL_ID_STDIN in safe 32 KiB chunks, waiting for A_OKAY flow-control acks
             val scriptBytes = normalizedScript.toByteArray(Charsets.UTF_8)
             var offset = 0
             val chunkLimit = 32 * 1024
+            var streamOpen = true
             while (offset < scriptBytes.size) {
                 val end = minOf(offset + chunkLimit, scriptBytes.size)
                 val chunk = scriptBytes.copyOfRange(offset, end)
                 val framed = AdbProtocol.encodeShellV2Packet(AdbProtocol.SHELL_ID_STDIN, chunk)
                 writeSynchronized(AdbProtocol.A_WRTE, localId, remoteId, framed)
+                if (session.writeAck.receiveCatching().isClosed) {
+                    streamOpen = false
+                    break
+                }
                 offset = end
             }
-            val closeStdin = AdbProtocol.encodeShellV2Packet(AdbProtocol.SHELL_ID_CLOSE_STDIN)
-            writeSynchronized(AdbProtocol.A_WRTE, localId, remoteId, closeStdin)
+            if (streamOpen) {
+                val closeStdin = AdbProtocol.encodeShellV2Packet(AdbProtocol.SHELL_ID_CLOSE_STDIN)
+                writeSynchronized(AdbProtocol.A_WRTE, localId, remoteId, closeStdin)
+                session.writeAck.receiveCatching()
+            }
 
             var exitCode = 0
             val v2Buffer = ByteBufferList()
@@ -446,13 +479,15 @@ class AdbClient(private val keyManager: AdbKeyManager) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            send(ShellStreamEvent.Stderr("Gagal menjalankan skrip: ${e.message ?: "Tidak diketahui"}"))
+            val detail = e.message?.takeIf { it.isNotBlank() } ?: e::class.java.simpleName
+            send(ShellStreamEvent.Stderr("Gagal menjalankan skrip: $detail"))
             send(ShellStreamEvent.Completed(-1))
         } finally {
             activeStreams.remove(localId)
+            session.writeAck.close()
             session.incoming.close()
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun executeCommandToString(command: String): String {
         val sb = StringBuilder()
@@ -474,7 +509,8 @@ class AdbClient(private val keyManager: AdbKeyManager) {
         readerJob?.cancel()
         readerJob = null
         activeStreams.values.forEach { session ->
-            session.openedDeferred.cancel()
+            session.openedDeferred.completeExceptionally(IOException("Koneksi ADB terputus"))
+            session.writeAck.close()
             session.incoming.close()
         }
         activeStreams.clear()

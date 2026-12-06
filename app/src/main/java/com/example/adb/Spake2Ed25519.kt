@@ -200,7 +200,8 @@ class Spake2Ed25519(
         }
     }
 
-    private val passwordScalarBytes: ByteArray
+    private val isAlice: Boolean = myName.contentEquals(CLIENT_NAME)
+    private val passwordHash: ByteArray
     private val passwordScalar: BigInteger
     private val privateScalar: BigInteger
     private val myMsg: ByteArray
@@ -208,8 +209,15 @@ class Spake2Ed25519(
     init {
         val sha512 = MessageDigest.getInstance("SHA-512")
         val pwdHash = sha512.digest(password)
-        passwordScalar = reduceScalarModL(pwdHash)
-        passwordScalarBytes = toLittleEndian32(passwordScalar)
+        passwordHash = pwdHash
+
+        // Reduce SHA-512(password) mod L, then apply BoringSSL's cofactor-clearing
+        // adjustment (add multiples of L so bottom 3 bits are zero: passwordScalar % 8 == 0).
+        var w = reduceScalarModL(pwdHash)
+        if (w.testBit(0)) w = w.add(L)
+        if (w.testBit(1)) w = w.add(L.shiftLeft(1))
+        if (w.testBit(2)) w = w.add(L.shiftLeft(2))
+        passwordScalar = w
 
         val privBytes = (randomScalarSeed?.copyOf(32) ?: ByteArray(32).also { SecureRandom().nextBytes(it) })
         privBytes[0] = (privBytes[0].toInt() and 248).toByte()
@@ -217,16 +225,17 @@ class Spake2Ed25519(
         privBytes[31] = (privBytes[31].toInt() or 64).toByte()
         privateScalar = fromLittleEndian(privBytes)
 
-        // Alice (client) computes X = x*B + w*M
+        // Alice computes X = x*B + w*M; Bob computes Y = y*B + w*N
+        val maskBase = if (isAlice) M_POINT else N_POINT
         val xB = B.multiply(privateScalar)
-        val wM = M_POINT.multiply(passwordScalar)
-        myMsg = xB.add(wM).encode()
+        val wMask = maskBase.multiply(passwordScalar)
+        myMsg = xB.add(wMask).encode()
     }
 
     fun generateMessage(): ByteArray = myMsg.copyOf()
 
     /**
-     * Processes the server's 32-byte SPAKE2 message and returns the 64-byte shared secret
+     * Processes the peer's 32-byte SPAKE2 message and returns the 64-byte shared secret
      * (SHA-512 transcript digest).
      */
     fun processMessage(theirMsg: ByteArray): ByteArray {
@@ -234,13 +243,14 @@ class Spake2Ed25519(
         val yPoint = decodePoint(theirMsg)
             ?: throw IllegalArgumentException("Titik kurva SPAKE2 dari perangkat tidak valid")
 
-        // K = x * (Y - w * N)
-        val wN = N_POINT.multiply(passwordScalar)
-        val yMinusWN = yPoint.add(wN.negate())
-        val kBytes = yMinusWN.multiply(privateScalar).encode()
+        // Alice computes K = x * (Y - w * N); Bob computes K = y * (X - w * M)
+        val peerMaskBase = if (isAlice) N_POINT else M_POINT
+        val wPeerMask = peerMaskBase.multiply(passwordScalar)
+        val unmasked = yPoint.add(wPeerMask.negate())
+        val kBytes = unmasked.multiply(privateScalar).encode()
 
         // BoringSSL spake25519 transcript hash:
-        // SHA-512(len64(aliceName)||aliceName || len64(bobName)||bobName || len64(msgA)||msgA || len64(msgB)||msgB || len64(K)||K || len64(w)||w)
+        // SHA-512(len64(aliceName)||aliceName || len64(bobName)||bobName || len64(msgA)||msgA || len64(msgB)||msgB || len64(K)||K || len64(password_hash)||password_hash)
         val sha512 = MessageDigest.getInstance("SHA-512")
         fun updateWithLengthPrefix(data: ByteArray) {
             val lenBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
@@ -249,12 +259,19 @@ class Spake2Ed25519(
             sha512.update(data)
         }
 
-        updateWithLengthPrefix(myName)
-        updateWithLengthPrefix(theirName)
-        updateWithLengthPrefix(myMsg)
-        updateWithLengthPrefix(theirMsg)
+        if (isAlice) {
+            updateWithLengthPrefix(myName)
+            updateWithLengthPrefix(theirName)
+            updateWithLengthPrefix(myMsg)
+            updateWithLengthPrefix(theirMsg)
+        } else {
+            updateWithLengthPrefix(theirName)
+            updateWithLengthPrefix(myName)
+            updateWithLengthPrefix(theirMsg)
+            updateWithLengthPrefix(myMsg)
+        }
         updateWithLengthPrefix(kBytes)
-        updateWithLengthPrefix(passwordScalarBytes)
+        updateWithLengthPrefix(passwordHash)
         return sha512.digest()
     }
 }

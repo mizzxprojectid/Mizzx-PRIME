@@ -44,4 +44,46 @@ class AdbProtocolAndCryptoTest {
         assertEquals(16, derived.size)
         assertNotEquals(0, derived.count { it != 0.toByte() })
     }
+
+    @Test
+    fun `spake2 ed25519 alice and bob derive matching shared secret and aes key`() {
+        val keyingMaterial = ByteArray(64) { (it + 11).toByte() }
+        val password = "482910".toByteArray(Charsets.UTF_8) + keyingMaterial
+
+        val alice = Spake2Ed25519(
+            password = password,
+            myName = Spake2Ed25519.CLIENT_NAME,
+            theirName = Spake2Ed25519.SERVER_NAME,
+            randomScalarSeed = ByteArray(32) { (it + 1).toByte() }
+        )
+        val bob = Spake2Ed25519(
+            password = password,
+            myName = Spake2Ed25519.SERVER_NAME,
+            theirName = Spake2Ed25519.CLIENT_NAME,
+            randomScalarSeed = ByteArray(32) { (it + 99).toByte() }
+        )
+
+        val aliceMsg = alice.generateMessage()
+        val bobMsg = bob.generateMessage()
+
+        val aliceSecret = alice.processMessage(bobMsg)
+        val bobSecret = bob.processMessage(aliceMsg)
+
+        assertEquals(64, aliceSecret.size)
+        assertArrayEquals(aliceSecret, bobSecret)
+
+        val aliceAes = Spake2Ed25519.deriveAes128Key(aliceSecret)
+        val bobAes = Spake2Ed25519.deriveAes128Key(bobSecret)
+        assertArrayEquals(aliceAes, bobAes)
+
+        // Mismatched code must derive a different secret
+        val wrongBob = Spake2Ed25519(
+            password = "999999".toByteArray(Charsets.UTF_8) + keyingMaterial,
+            myName = Spake2Ed25519.SERVER_NAME,
+            theirName = Spake2Ed25519.CLIENT_NAME,
+            randomScalarSeed = ByteArray(32) { (it + 99).toByte() }
+        )
+        val wrongSecret = alice.processMessage(wrongBob.generateMessage())
+        assertEquals(false, aliceSecret.contentEquals(wrongSecret))
+    }
 }

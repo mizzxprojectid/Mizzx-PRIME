@@ -103,10 +103,11 @@ class AdbMdnsDiscovery(context: Context) {
                     object : NsdManager.ServiceInfoCallback {
                         override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {}
                         override fun onServiceUpdated(info: NsdServiceInfo) {
-                            val host = info.hostAddresses
+                            val rawHost = info.hostAddresses
                                 .firstOrNull { it is Inet4Address }?.hostAddress
                                 ?: info.hostAddresses.firstOrNull()?.hostAddress
-                            if (!host.isNullOrBlank() && info.port > 0) {
+                            val host = AdbProtocol.sanitizeHost(rawHost)
+                            if (info.port > 0) {
                                 discoveredMap["${kind.name}:${info.serviceName}"] = DiscoveredAdbService(
                                     serviceName = info.serviceName,
                                     serviceType = kind,
@@ -130,8 +131,9 @@ class AdbMdnsDiscovery(context: Context) {
                     object : NsdManager.ResolveListener {
                         override fun onResolveFailed(info: NsdServiceInfo?, errorCode: Int) {}
                         override fun onServiceResolved(info: NsdServiceInfo) {
-                            val host = info.host?.hostAddress
-                            if (!host.isNullOrBlank() && info.port > 0) {
+                            val rawHost = info.host?.hostAddress
+                            val host = AdbProtocol.sanitizeHost(rawHost)
+                            if (info.port > 0) {
                                 discoveredMap["${kind.name}:${info.serviceName}"] = DiscoveredAdbService(
                                     serviceName = info.serviceName,
                                     serviceType = kind,

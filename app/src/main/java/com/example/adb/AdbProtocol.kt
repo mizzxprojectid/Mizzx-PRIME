@@ -116,6 +116,15 @@ object AdbProtocol {
         return AdbPacket(command, arg0, arg1, payload)
     }
 
+    fun sanitizeHost(host: String?): String {
+        if (host.isNullOrBlank()) return "127.0.0.1"
+        var clean = host.trim().removePrefix("/")
+        if (clean.contains("/")) clean = clean.substringAfterLast("/")
+        if (clean.contains("%")) clean = clean.substringBefore("%")
+        if (clean.contains(":") && !clean.startsWith("[")) clean = clean.substringBefore(":")
+        return clean.ifEmpty { "127.0.0.1" }
+    }
+
     fun encodeShellV2Packet(id: Byte, data: ByteArray = ByteArray(0)): ByteArray {
         val buf = ByteBuffer.allocate(5 + data.size).order(ByteOrder.LITTLE_ENDIAN)
         buf.put(id)

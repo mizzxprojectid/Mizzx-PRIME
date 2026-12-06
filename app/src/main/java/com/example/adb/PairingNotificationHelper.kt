@@ -66,6 +66,8 @@ object PairingNotificationHelper {
 
         ensureChannel(context)
 
+        val cleanHost = AdbProtocol.sanitizeHost(defaultHost)
+
         val remoteInput = RemoteInput.Builder(KEY_PAIRING_INPUT)
             .setLabel(
                 if (defaultPort > 0) "Kode 6-digit (Port $defaultPort terdeteksi)"
@@ -75,7 +77,7 @@ object PairingNotificationHelper {
 
         val replyIntent = Intent(context, PairingReplyReceiver::class.java).apply {
             action = ACTION_PAIR_REPLY
-            putExtra(EXTRA_DEFAULT_HOST, defaultHost)
+            putExtra(EXTRA_DEFAULT_HOST, cleanHost)
             putExtra(EXTRA_DEFAULT_PORT, defaultPort)
         }
 
@@ -134,7 +136,8 @@ class PairingReplyReceiver : BroadcastReceiver() {
         if (intent.action != PairingNotificationHelper.ACTION_PAIR_REPLY) return
         val results = RemoteInput.getResultsFromIntent(intent) ?: return
         val rawInput = results.getCharSequence(PairingNotificationHelper.KEY_PAIRING_INPUT)?.toString()?.trim().orEmpty()
-        val defaultHost = intent.getStringExtra(PairingNotificationHelper.EXTRA_DEFAULT_HOST) ?: "127.0.0.1"
+        val rawHost = intent.getStringExtra(PairingNotificationHelper.EXTRA_DEFAULT_HOST)
+        val defaultHost = AdbProtocol.sanitizeHost(rawHost)
         val defaultPort = intent.getIntExtra(PairingNotificationHelper.EXTRA_DEFAULT_PORT, 0)
 
         val parts = rawInput.split(Regex("[\\s:]+")).filter { it.isNotEmpty() }

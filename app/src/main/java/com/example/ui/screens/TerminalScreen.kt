@@ -122,11 +122,16 @@ fun TerminalScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(Modifier.width(8.dp))
+                    val adbReady = connectionState is AdbConnectionState.Connected
+                    val shizukuReady = shizukuStatus.isReady
                     val engineBadge = when {
-                        executionBackend == ExecutionBackend.SHIZUKU -> "Shizuku"
+                        executionBackend == ExecutionBackend.ADB_WIRELESS && adbReady -> "ADB TLS"
+                        executionBackend == ExecutionBackend.SHIZUKU && shizukuReady -> "Shizuku"
+                        executionBackend == ExecutionBackend.AUTO && adbReady -> "ADB TLS"
+                        shizukuReady -> "Shizuku"
+                        adbReady -> "ADB TLS"
                         executionBackend == ExecutionBackend.ADB_WIRELESS -> "ADB TLS"
-                        connectionState is AdbConnectionState.Connected -> "ADB TLS"
-                        shizukuStatus.isReady -> "Shizuku"
+                        executionBackend == ExecutionBackend.SHIZUKU -> "Shizuku"
                         else -> "Offline"
                     }
                     Surface(
