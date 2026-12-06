@@ -405,20 +405,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
                 }
 
-                val prefs = preferences.value
-                val conn = connectionState.value
-                if (prefs.autoConnectMdns && conn is AdbConnectionState.Disconnected) {
-                    val connectTarget = services.firstOrNull {
-                        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
-                    }
-                    if (connectTarget != null) {
-                        val endpoint = "${connectTarget.host}:${connectTarget.port}"
-                        if (autoConnectedEndpoint != endpoint) {
-                            autoConnectedEndpoint = endpoint
-                            connectToAdb(connectTarget.host, connectTarget.port)
-                        }
-                    }
-                }
+                // Auto-connect ke port mDNS dimatikan agar tidak mencoba port lama yang sudah mati;
+                // koneksi dilakukan saat user menekan Hubungkan manual atau setelah pairing selesai.
             }
         }
 
