@@ -40,6 +40,9 @@ data object SettingsRoute
 @Serializable
 data object ProductsRoute
 
+@Serializable
+data object WirelessRoute
+
 enum class TopLevelDestination(
     val route: Any,
     val label: String,

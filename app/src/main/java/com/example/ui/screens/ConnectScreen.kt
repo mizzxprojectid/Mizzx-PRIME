@@ -52,6 +52,7 @@ fun ConnectScreen(
     onNavigateToScripts: () -> Unit,
     onNavigateToFeature: () -> Unit,
     onNavigateToProducts: () -> Unit = {},
+    onNavigateToWireless: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
@@ -164,6 +165,38 @@ fun ConnectScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Lihat produk", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // Debug Nirkabel (Wireless ADB)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("wireless_debug_card"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                    ),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Debug Nirkabel",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Pairing & koneksi Wireless ADB dengan deteksi otomatis, notifikasi kode, dan log proses.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(
+                            onClick = onNavigateToWireless,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Buka Debug Nirkabel", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

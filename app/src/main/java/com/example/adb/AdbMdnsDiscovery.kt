@@ -71,6 +71,8 @@ class AdbMdnsDiscovery(context: Context) {
         pairingListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
         connectListener = null
         pairingListener = null
+        discoveredMap.clear()
+        publishList()
     }
 
     private fun createDiscoveryListener(kind: DiscoveredAdbService.ServiceKind): NsdManager.DiscoveryListener {

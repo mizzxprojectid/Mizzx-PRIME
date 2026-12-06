@@ -97,6 +97,7 @@ import com.example.ui.navigation.ScriptsRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.TerminalRoute
 import com.example.ui.navigation.TopLevelDestination
+import com.example.ui.navigation.WirelessRoute
 import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.FeatureScreen
 import com.example.ui.screens.GameSpaceScreen
@@ -105,6 +106,7 @@ import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TerminalScreen
+import com.example.ui.screens.WirelessDebugScreen
 import com.example.ui.theme.ShellBridgeTheme
 
 class MainActivity : ComponentActivity() {
@@ -335,7 +337,32 @@ fun ShellBridgeApp(
                             onOpenShizukuApp = viewModel::openShizukuApp,
                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
                             onNavigateToFeature = { navigateTo(FeatureRoute) },
-                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
+                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } },
+                            onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } }
+                        )
+                    }
+
+                    composable<WirelessRoute> {
+                        val discovered by viewModel.discoveredServices.collectAsStateWithLifecycle()
+                        val discovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
+                        val pairingUiState by viewModel.pairingState.collectAsStateWithLifecycle()
+                        val wirelessLog by viewModel.wirelessActivity.collectAsStateWithLifecycle()
+                        WirelessDebugScreen(
+                            connectionState = connectionState,
+                            services = discovered,
+                            isDiscovering = discovering,
+                            pairingState = pairingUiState,
+                            activity = wirelessLog,
+                            onBack = { navController.popBackStack() },
+                            onStartDiscovery = viewModel::startDiscovery,
+                            onRestartDiscovery = viewModel::restartDiscovery,
+                            onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
+                            onSendPairingNotification = { viewModel.sendPairingNotification(context) },
+                            onPair = viewModel::pairDevice,
+                            onConnect = viewModel::connectToAdb,
+                            onDisconnect = viewModel::disconnectAdb,
+                            onClearActivity = viewModel::clearWirelessActivity,
+                            onClearPairingState = viewModel::clearPairingState
                         )
                     }
 

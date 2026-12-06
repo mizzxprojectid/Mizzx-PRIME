@@ -165,6 +165,22 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private val _pairingState = MutableStateFlow<PairingUiState>(PairingUiState.Idle)
     val pairingState: StateFlow<PairingUiState> = _pairingState.asStateFlow()
 
+    // Log aktivitas proses debug nirkabel (discovery, pairing, koneksi) untuk layar Debug Nirkabel.
+    private val _wirelessActivity = MutableStateFlow<List<String>>(emptyList())
+    val wirelessActivity: StateFlow<List<String>> = _wirelessActivity.asStateFlow()
+    private var pairingNotificationArmed = false
+    private var lastLoggedPairingPort = 0
+    private var lastLoggedConnectEndpoint: String? = null
+
+    private fun logWireless(text: String) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        _wirelessActivity.value = (_wirelessActivity.value + "[$time] $text").takeLast(200)
+    }
+
+    fun clearWirelessActivity() {
+        _wirelessActivity.value = emptyList()
+    }
+
     private val _terminalLines = MutableStateFlow<List<TerminalLine>>(
         listOf(
             TerminalLine(
@@ -350,12 +366,45 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     PairingUiState.Error(message)
                 }
                 _snackbarEvents.tryEmit(message)
+                logWireless(
+                    if (success) "Pairing via notifikasi berhasil" else "Pairing via notifikasi gagal: $message"
+                )
+                if (success) {
+                    pairingNotificationArmed = false
+                    connectAfterPairing()
+                }
             }
         }
 
         // Auto-connect mDNS _adb-tls-connect._tcp if enabled and disconnected
         viewModelScope.launch {
             discoveredServices.collect { services ->
+                val pairingSvc = services.firstOrNull {
+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+                }
+                if (pairingSvc == null) {
+                    lastLoggedPairingPort = 0
+                } else if (pairingSvc.port != lastLoggedPairingPort) {
+                    lastLoggedPairingPort = pairingSvc.port
+                    logWireless("Layanan pairing terdeteksi di ${pairingSvc.host}:${pairingSvc.port}")
+                    if (pairingNotificationArmed) {
+                        // Perbarui notifikasi supaya port otomatis terisi, user cukup ketik 6 digit kode.
+                        PairingNotificationHelper.showPairingPromptNotification(
+                            getApplication<Application>(),
+                            pairingSvc.host,
+                            pairingSvc.port
+                        )
+                    }
+                }
+                val connectSvc = services.firstOrNull {
+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+                }
+                val connectKey = connectSvc?.let { "${it.host}:${it.port}" }
+                if (connectKey != lastLoggedConnectEndpoint) {
+                    lastLoggedConnectEndpoint = connectKey
+                    if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
+                }
+
                 val prefs = preferences.value
                 val conn = connectionState.value
                 if (prefs.autoConnectMdns && conn is AdbConnectionState.Disconnected) {
@@ -379,16 +428,50 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     fun restartDiscovery() {
         autoConnectedEndpoint = null
         mdnsDiscovery.stopDiscovery()
-        // Shizuku owns the standard Wireless debugging startup flow.
+        mdnsDiscovery.startDiscovery()
+        logWireless("Memindai ulang layanan mDNS …")
         _snackbarEvents.tryEmit("Memindai layanan Wireless Debugging mDNS...")
+    }
+
+    fun startDiscovery() {
+        if (!isDiscovering.value) {
+            mdnsDiscovery.startDiscovery()
+            logWireless("Mulai memindai layanan mDNS (pairing & koneksi)")
+        }
+    }
+
+    fun stopDiscovery() {
+        if (isDiscovering.value) {
+            mdnsDiscovery.stopDiscovery()
+            logWireless("Pemindaian mDNS dihentikan")
+        }
+    }
+
+    private fun connectAfterPairing() {
+        viewModelScope.launch {
+            repeat(12) {
+                if (connectionState.value is AdbConnectionState.Connected) return@launch
+                val endpoint = discoveredServices.value.firstOrNull {
+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+                }
+                if (endpoint != null) {
+                    connectToAdb(endpoint.host, endpoint.port)
+                    return@launch
+                }
+                delay(500L)
+            }
+            logWireless("Port koneksi belum terdeteksi. Hubungkan manual dari layar ini.")
+        }
     }
 
     fun pairDevice(host: String, port: Int, pairingCode: String) {
         viewModelScope.launch {
             _pairingState.value = PairingUiState.Pairing(host, port)
+            logWireless("Pairing ke $host:$port …")
             when (val result = pairingClient.pair(host, port, pairingCode)) {
                 is AdbPairingClient.PairingResult.Success -> {
                     val msg = "Berhasil dipasangkan (${result.peerGuid}). Siap terhubung."
+                    logWireless("Pairing berhasil")
                     _pairingState.value = PairingUiState.Success(msg)
                     appendTerminalLine("[PAIR] $msg", TerminalLine.Kind.INFO)
                     _snackbarEvents.tryEmit(msg)
@@ -402,6 +485,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 is AdbPairingClient.PairingResult.Failure -> {
                     _pairingState.value = PairingUiState.Error(result.reason)
+                    logWireless("Pairing gagal: ${result.reason}")
                     appendTerminalLine("[PAIR GAGAL] ${result.reason}", TerminalLine.Kind.STDERR)
                 }
             }
@@ -416,15 +500,18 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             preferencesManager.saveLastEndpoint(host, port)
             appendTerminalLine("Menghubungkan ke $host:$port via ADB TLS...", TerminalLine.Kind.INFO)
+            logWireless("Menghubungkan ke $host:$port …")
             val result = adbClient.connect(host, port)
             result.onSuccess { connected ->
                 val proto = if (connected.isTls) "TLS 1.3" else "TCP"
                 val model = connected.deviceModel.ifBlank { "Perangkat Android" }
                 val msg = "Terhubung ke $model ($proto) di ${connected.host}:${connected.port}"
                 appendTerminalLine(msg, TerminalLine.Kind.INFO)
+                logWireless(msg)
                 _snackbarEvents.tryEmit(msg)
             }.onFailure { err ->
                 val msg = err.message ?: "Koneksi gagal"
+                logWireless("Koneksi gagal: $msg")
                 appendTerminalLine("Koneksi gagal: $msg", TerminalLine.Kind.STDERR)
                 _snackbarEvents.tryEmit(msg)
             }
@@ -435,6 +522,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         executionJob?.cancel()
         adbClient.disconnect()
         appendTerminalLine("Sesi Wireless Debugging diputus.", TerminalLine.Kind.INFO)
+        logWireless("Sesi diputus")
     }
 
     fun setDarkTheme(enabled: Boolean) {
@@ -1593,11 +1681,21 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         val pairingService = discoveredServices.value.firstOrNull {
             it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
         }
-        return PairingNotificationHelper.showPairingPromptNotification(
+        val shown = PairingNotificationHelper.showPairingPromptNotification(
             context = context,
             defaultHost = pairingService?.host ?: "127.0.0.1",
             defaultPort = pairingService?.port ?: 0
         )
+        if (shown) {
+            pairingNotificationArmed = true
+            logWireless(
+                if (pairingService != null) "Notifikasi pairing dikirim (port ${pairingService.port} terdeteksi)"
+                else "Notifikasi pairing dikirim. Buka dialog 'Pasangkan dengan kode', port terisi otomatis."
+            )
+        } else {
+            logWireless("Notifikasi tidak dapat dikirim (izin notifikasi belum diberikan)")
+        }
+        return shown
     }
 
     fun openDeveloperSettings(context: Context) {

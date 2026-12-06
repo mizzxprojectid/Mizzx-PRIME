@@ -1,0 +1,692 @@
+diff --git a/app/src/main/java/com/example/MainActivity.kt b/app/src/main/java/com/example/MainActivity.kt
+index 5a7afc3..3568277 100644
+--- a/app/src/main/java/com/example/MainActivity.kt
++++ b/app/src/main/java/com/example/MainActivity.kt
+@@ -97,6 +97,7 @@ import com.example.ui.navigation.ScriptsRoute
+ import com.example.ui.navigation.SettingsRoute
+ import com.example.ui.navigation.TerminalRoute
+ import com.example.ui.navigation.TopLevelDestination
++import com.example.ui.navigation.WirelessRoute
+ import com.example.ui.screens.ConnectScreen
+ import com.example.ui.screens.FeatureScreen
+ import com.example.ui.screens.GameSpaceScreen
+@@ -105,6 +106,7 @@ import com.example.ui.screens.ProductsScreen
+ import com.example.ui.screens.ScriptsScreen
+ import com.example.ui.screens.SettingsScreen
+ import com.example.ui.screens.TerminalScreen
++import com.example.ui.screens.WirelessDebugScreen
+ import com.example.ui.theme.ShellBridgeTheme
+ 
+ class MainActivity : ComponentActivity() {
+@@ -335,7 +337,32 @@ fun ShellBridgeApp(
+                             onOpenShizukuApp = viewModel::openShizukuApp,
+                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
+                             onNavigateToFeature = { navigateTo(FeatureRoute) },
+-                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
++                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } },
++                            onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } }
++                        )
++                    }
++
++                    composable<WirelessRoute> {
++                        val discovered by viewModel.discoveredServices.collectAsStateWithLifecycle()
++                        val discovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
++                        val pairingUiState by viewModel.pairingState.collectAsStateWithLifecycle()
++                        val wirelessLog by viewModel.wirelessActivity.collectAsStateWithLifecycle()
++                        WirelessDebugScreen(
++                            connectionState = connectionState,
++                            services = discovered,
++                            isDiscovering = discovering,
++                            pairingState = pairingUiState,
++                            activity = wirelessLog,
++                            onBack = { navController.popBackStack() },
++                            onStartDiscovery = viewModel::startDiscovery,
++                            onRestartDiscovery = viewModel::restartDiscovery,
++                            onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
++                            onSendPairingNotification = { viewModel.sendPairingNotification(context) },
++                            onPair = viewModel::pairDevice,
++                            onConnect = viewModel::connectToAdb,
++                            onDisconnect = viewModel::disconnectAdb,
++                            onClearActivity = viewModel::clearWirelessActivity,
++                            onClearPairingState = viewModel::clearPairingState
+                         )
+                     }
+ 
+diff --git a/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt b/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
+index c056319..ada3454 100644
+--- a/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
++++ b/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
+@@ -71,6 +71,8 @@ class AdbMdnsDiscovery(context: Context) {
+         pairingListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
+         connectListener = null
+         pairingListener = null
++        discoveredMap.clear()
++        publishList()
+     }
+ 
+     private fun createDiscoveryListener(kind: DiscoveredAdbService.ServiceKind): NsdManager.DiscoveryListener {
+diff --git a/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt b/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
+index b5a5d48..56c66fd 100644
+--- a/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
++++ b/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
+@@ -165,6 +165,22 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+     private val _pairingState = MutableStateFlow<PairingUiState>(PairingUiState.Idle)
+     val pairingState: StateFlow<PairingUiState> = _pairingState.asStateFlow()
+ 
++    // Log aktivitas proses debug nirkabel (discovery, pairing, koneksi) untuk layar Debug Nirkabel.
++    private val _wirelessActivity = MutableStateFlow<List<String>>(emptyList())
++    val wirelessActivity: StateFlow<List<String>> = _wirelessActivity.asStateFlow()
++    private var pairingNotificationArmed = false
++    private var lastLoggedPairingPort = 0
++    private var lastLoggedConnectEndpoint: String? = null
++
++    private fun logWireless(text: String) {
++        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
++        _wirelessActivity.value = (_wirelessActivity.value + "[$time] $text").takeLast(200)
++    }
++
++    fun clearWirelessActivity() {
++        _wirelessActivity.value = emptyList()
++    }
++
+     private val _terminalLines = MutableStateFlow<List<TerminalLine>>(
+         listOf(
+             TerminalLine(
+@@ -350,12 +366,45 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+                     PairingUiState.Error(message)
+                 }
+                 _snackbarEvents.tryEmit(message)
++                logWireless(
++                    if (success) "Pairing via notifikasi berhasil" else "Pairing via notifikasi gagal: $message"
++                )
++                if (success) {
++                    pairingNotificationArmed = false
++                    connectAfterPairing()
++                }
+             }
+         }
+ 
+         // Auto-connect mDNS _adb-tls-connect._tcp if enabled and disconnected
+         viewModelScope.launch {
+             discoveredServices.collect { services ->
++                val pairingSvc = services.firstOrNull {
++                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
++                }
++                if (pairingSvc == null) {
++                    lastLoggedPairingPort = 0
++                } else if (pairingSvc.port != lastLoggedPairingPort) {
++                    lastLoggedPairingPort = pairingSvc.port
++                    logWireless("Layanan pairing terdeteksi di ${pairingSvc.host}:${pairingSvc.port}")
++                    if (pairingNotificationArmed) {
++                        // Perbarui notifikasi supaya port otomatis terisi, user cukup ketik 6 digit kode.
++                        PairingNotificationHelper.showPairingPromptNotification(
++                            getApplication<Application>(),
++                            pairingSvc.host,
++                            pairingSvc.port
++                        )
++                    }
++                }
++                val connectSvc = services.firstOrNull {
++                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
++                }
++                val connectKey = connectSvc?.let { "${it.host}:${it.port}" }
++                if (connectKey != lastLoggedConnectEndpoint) {
++                    lastLoggedConnectEndpoint = connectKey
++                    if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
++                }
++
+                 val prefs = preferences.value
+                 val conn = connectionState.value
+                 if (prefs.autoConnectMdns && conn is AdbConnectionState.Disconnected) {
+@@ -379,16 +428,50 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+     fun restartDiscovery() {
+         autoConnectedEndpoint = null
+         mdnsDiscovery.stopDiscovery()
+-        // Shizuku owns the standard Wireless debugging startup flow.
++        mdnsDiscovery.startDiscovery()
++        logWireless("Memindai ulang layanan mDNS …")
+         _snackbarEvents.tryEmit("Memindai layanan Wireless Debugging mDNS...")
+     }
+ 
++    fun startDiscovery() {
++        if (!isDiscovering.value) {
++            mdnsDiscovery.startDiscovery()
++            logWireless("Mulai memindai layanan mDNS (pairing & koneksi)")
++        }
++    }
++
++    fun stopDiscovery() {
++        if (isDiscovering.value) {
++            mdnsDiscovery.stopDiscovery()
++            logWireless("Pemindaian mDNS dihentikan")
++        }
++    }
++
++    private fun connectAfterPairing() {
++        viewModelScope.launch {
++            repeat(12) {
++                if (connectionState.value is AdbConnectionState.Connected) return@launch
++                val endpoint = discoveredServices.value.firstOrNull {
++                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
++                }
++                if (endpoint != null) {
++                    connectToAdb(endpoint.host, endpoint.port)
++                    return@launch
++                }
++                delay(500L)
++            }
++            logWireless("Port koneksi belum terdeteksi. Hubungkan manual dari layar ini.")
++        }
++    }
++
+     fun pairDevice(host: String, port: Int, pairingCode: String) {
+         viewModelScope.launch {
+             _pairingState.value = PairingUiState.Pairing(host, port)
++            logWireless("Pairing ke $host:$port …")
+             when (val result = pairingClient.pair(host, port, pairingCode)) {
+                 is AdbPairingClient.PairingResult.Success -> {
+                     val msg = "Berhasil dipasangkan (${result.peerGuid}). Siap terhubung."
++                    logWireless("Pairing berhasil")
+                     _pairingState.value = PairingUiState.Success(msg)
+                     appendTerminalLine("[PAIR] $msg", TerminalLine.Kind.INFO)
+                     _snackbarEvents.tryEmit(msg)
+@@ -402,6 +485,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+                 }
+                 is AdbPairingClient.PairingResult.Failure -> {
+                     _pairingState.value = PairingUiState.Error(result.reason)
++                    logWireless("Pairing gagal: ${result.reason}")
+                     appendTerminalLine("[PAIR GAGAL] ${result.reason}", TerminalLine.Kind.STDERR)
+                 }
+             }
+@@ -416,15 +500,18 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+         viewModelScope.launch {
+             preferencesManager.saveLastEndpoint(host, port)
+             appendTerminalLine("Menghubungkan ke $host:$port via ADB TLS...", TerminalLine.Kind.INFO)
++            logWireless("Menghubungkan ke $host:$port …")
+             val result = adbClient.connect(host, port)
+             result.onSuccess { connected ->
+                 val proto = if (connected.isTls) "TLS 1.3" else "TCP"
+                 val model = connected.deviceModel.ifBlank { "Perangkat Android" }
+                 val msg = "Terhubung ke $model ($proto) di ${connected.host}:${connected.port}"
+                 appendTerminalLine(msg, TerminalLine.Kind.INFO)
++                logWireless(msg)
+                 _snackbarEvents.tryEmit(msg)
+             }.onFailure { err ->
+                 val msg = err.message ?: "Koneksi gagal"
++                logWireless("Koneksi gagal: $msg")
+                 appendTerminalLine("Koneksi gagal: $msg", TerminalLine.Kind.STDERR)
+                 _snackbarEvents.tryEmit(msg)
+             }
+@@ -435,6 +522,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+         executionJob?.cancel()
+         adbClient.disconnect()
+         appendTerminalLine("Sesi Wireless Debugging diputus.", TerminalLine.Kind.INFO)
++        logWireless("Sesi diputus")
+     }
+ 
+     fun setDarkTheme(enabled: Boolean) {
+@@ -1593,11 +1681,21 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+         val pairingService = discoveredServices.value.firstOrNull {
+             it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+         }
+-        return PairingNotificationHelper.showPairingPromptNotification(
++        val shown = PairingNotificationHelper.showPairingPromptNotification(
+             context = context,
+             defaultHost = pairingService?.host ?: "127.0.0.1",
+             defaultPort = pairingService?.port ?: 0
+         )
++        if (shown) {
++            pairingNotificationArmed = true
++            logWireless(
++                if (pairingService != null) "Notifikasi pairing dikirim (port ${pairingService.port} terdeteksi)"
++                else "Notifikasi pairing dikirim. Buka dialog 'Pasangkan dengan kode', port terisi otomatis."
++            )
++        } else {
++            logWireless("Notifikasi tidak dapat dikirim (izin notifikasi belum diberikan)")
++        }
++        return shown
+     }
+ 
+     fun openDeveloperSettings(context: Context) {
+diff --git a/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt b/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
+index 55ca5b8..51e36f0 100644
+--- a/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
++++ b/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
+@@ -40,6 +40,9 @@ data object SettingsRoute
+ @Serializable
+ data object ProductsRoute
+ 
++@Serializable
++data object WirelessRoute
++
+ enum class TopLevelDestination(
+     val route: Any,
+     val label: String,
+diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+index 0bf54de..b4d7fd1 100644
+--- a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
++++ b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+@@ -52,6 +52,7 @@ fun ConnectScreen(
+     onNavigateToScripts: () -> Unit,
+     onNavigateToFeature: () -> Unit,
+     onNavigateToProducts: () -> Unit = {},
++    onNavigateToWireless: () -> Unit = {},
+     modifier: Modifier = Modifier
+ ) {
+     val statusText = when {
+@@ -169,6 +170,38 @@ fun ConnectScreen(
+                 }
+             }
+ 
++            // Debug Nirkabel (Wireless ADB)
++            item {
++                Card(
++                    modifier = Modifier.fillMaxWidth().testTag("wireless_debug_card"),
++                    colors = CardDefaults.cardColors(
++                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
++                    ),
++                    shape = MaterialTheme.shapes.large
++                ) {
++                    Column(
++                        modifier = Modifier.padding(18.dp),
++                        verticalArrangement = Arrangement.spacedBy(10.dp)
++                    ) {
++                        Text(
++                            text = "Debug Nirkabel",
++                            style = MaterialTheme.typography.titleMedium,
++                            fontWeight = FontWeight.SemiBold
++                        )
++                        Text(
++                            text = "Pairing & koneksi Wireless ADB dengan deteksi otomatis, notifikasi kode, dan log proses.",
++                            style = MaterialTheme.typography.bodySmall
++                        )
++                        OutlinedButton(
++                            onClick = onNavigateToWireless,
++                            modifier = Modifier.fillMaxWidth()
++                        ) {
++                            Text("Buka Debug Nirkabel", fontWeight = FontWeight.Bold)
++                        }
++                    }
++                }
++            }
++
+             item {
+                 DeviceInformationCard(keyFingerprint = null)
+             }
+diff --git a/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt b/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt
+new file mode 100644
+index 0000000..93a1703
+--- /dev/null
++++ b/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt
+@@ -0,0 +1,371 @@
++package com.example.ui.screens
++
++import android.Manifest
++import android.content.pm.PackageManager
++import android.os.Build
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.filled.ArrowBack
++import androidx.compose.material3.Button
++import androidx.compose.material3.Card
++import androidx.compose.material3.CardDefaults
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.core.content.ContextCompat
++import com.example.adb.AdbConnectionState
++import com.example.adb.DiscoveredAdbService
++import com.example.ui.PairingUiState
++
++/**
++ * Layar "Debug Nirkabel": satu tempat untuk seluruh proses Wireless Debugging
++ * (mDNS discovery -> pairing -> koneksi) beserta log aktivitasnya.
++ * Memakai sheet yang sudah ada: [WirelessPairingSheet] dan [ManualConnectSheet].
++ */
++@Composable
++fun WirelessDebugScreen(
++    connectionState: AdbConnectionState,
++    services: List<DiscoveredAdbService>,
++    isDiscovering: Boolean,
++    pairingState: PairingUiState,
++    activity: List<String>,
++    onBack: () -> Unit,
++    onStartDiscovery: () -> Unit,
++    onRestartDiscovery: () -> Unit,
++    onOpenDeveloperSettings: () -> Unit,
++    onSendPairingNotification: () -> Boolean,
++    onPair: (host: String, port: Int, code: String) -> Unit,
++    onConnect: (host: String, port: Int) -> Unit,
++    onDisconnect: () -> Unit,
++    onClearActivity: () -> Unit,
++    onClearPairingState: () -> Unit,
++    modifier: Modifier = Modifier
++) {
++    val context = LocalContext.current
++    val wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
++
++    val pairingService = services.firstOrNull {
++        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
++    }
++    val connectService = services.firstOrNull {
++        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
++    }
++
++    var showPairSheet by remember { mutableStateOf(false) }
++    var pairHost by remember { mutableStateOf("127.0.0.1") }
++    var pairPort by remember { mutableStateOf("") }
++    var pairCode by remember { mutableStateOf("") }
++
++    var showConnectSheet by remember { mutableStateOf(false) }
++    var manualHost by remember { mutableStateOf("127.0.0.1") }
++    var manualPort by remember { mutableStateOf(if (wirelessSupported) "" else "5555") }
++
++    LaunchedEffect(Unit) { onStartDiscovery() }
++
++    // Isi otomatis host/port dari hasil mDNS.
++    LaunchedEffect(pairingService?.host, pairingService?.port) {
++        pairingService?.let {
++            pairHost = it.host
++            pairPort = it.port.toString()
++        }
++    }
++    LaunchedEffect(connectService?.host, connectService?.port) {
++        connectService?.let {
++            manualHost = it.host
++            manualPort = it.port.toString()
++        }
++    }
++    LaunchedEffect(pairingState) {
++        if (pairingState is PairingUiState.Success) {
++            showPairSheet = false
++            pairCode = ""
++        }
++    }
++
++    val notifPermissionLauncher = rememberLauncherForActivityResult(
++        ActivityResultContracts.RequestPermission()
++    ) { granted -> if (granted) onSendPairingNotification() }
++
++    fun sendNotification() {
++        val needPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
++            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
++            PackageManager.PERMISSION_GRANTED
++        if (needPermission) {
++            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
++        } else {
++            onSendPairingNotification()
++        }
++    }
++
++    val connected = connectionState is AdbConnectionState.Connected
++    val statusTitle: String
++    val statusDetail: String
++    val statusColor = when (connectionState) {
++        is AdbConnectionState.Connected -> MaterialTheme.colorScheme.primary
++        is AdbConnectionState.Connecting -> MaterialTheme.colorScheme.tertiary
++        is AdbConnectionState.Error -> MaterialTheme.colorScheme.error
++        AdbConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
++    }
++    when (connectionState) {
++        is AdbConnectionState.Connected -> {
++            statusTitle = "Terhubung"
++            val model = connectionState.deviceModel.ifBlank { "Perangkat Android" }
++            val proto = if (connectionState.isTls) "TLS" else "TCP"
++            statusDetail = "$model • ${connectionState.host}:${connectionState.port} • $proto"
++        }
++        is AdbConnectionState.Connecting -> {
++            statusTitle = "Menghubungkan…"
++            statusDetail = "${connectionState.host}:${connectionState.port}"
++        }
++        is AdbConnectionState.Error -> {
++            statusTitle = "Gagal terhubung"
++            statusDetail = connectionState.message
++        }
++        AdbConnectionState.Disconnected -> {
++            statusTitle = "Belum terhubung"
++            statusDetail = "Ikuti langkah di bawah ini."
++        }
++    }
++
++    LazyColumn(
++        modifier = modifier.fillMaxSize(),
++        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
++        verticalArrangement = Arrangement.spacedBy(14.dp)
++    ) {
++        item {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                IconButton(onClick = onBack) {
++                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
++                }
++                Text(
++                    text = "Debug Nirkabel",
++                    style = MaterialTheme.typography.titleLarge,
++                    fontWeight = FontWeight.Bold
++                )
++            }
++        }
++
++        // Status
++        item {
++            Card(
++                modifier = Modifier.fillMaxWidth(),
++                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
++                shape = MaterialTheme.shapes.large
++            ) {
++                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                    Text(statusTitle, style = MaterialTheme.typography.titleMedium, color = statusColor, fontWeight = FontWeight.Bold)
++                    Text(statusDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++                    Text(
++                        text = if (isDiscovering) "Pemindaian mDNS: aktif" else "Pemindaian mDNS: berhenti",
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant
++                    )
++                }
++            }
++        }
++
++        // Langkah
++        item {
++            Card(
++                modifier = Modifier.fillMaxWidth(),
++                colors = CardDefaults.cardColors(
++                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
++                ),
++                shape = MaterialTheme.shapes.large
++            ) {
++                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                    if (!wirelessSupported) {
++                        Text(
++                            "Android di bawah 11 tidak punya pairing kode. Jalankan 'adb tcpip 5555' lewat USB sekali, lalu pakai 'Hubungkan manual' ke 127.0.0.1:5555.",
++                            style = MaterialTheme.typography.bodySmall
++                        )
++                    } else {
++                        Text("1. Aktifkan Debugging nirkabel", fontWeight = FontWeight.SemiBold)
++                        OutlinedButton(onClick = onOpenDeveloperSettings, modifier = Modifier.fillMaxWidth()) {
++                            Text("Buka Opsi Developer")
++                        }
++
++                        Text("2. Pairing", fontWeight = FontWeight.SemiBold)
++                        Text(
++                            text = if (pairingService != null) {
++                                "Layanan pairing terdeteksi di ${pairingService.host}:${pairingService.port}"
++                            } else {
++                                "Buka 'Pasangkan perangkat dengan kode pairing' di Opsi Developer, port terisi otomatis."
++                            },
++                            style = MaterialTheme.typography.bodySmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant
++                        )
++                        Button(onClick = { sendNotification() }, modifier = Modifier.fillMaxWidth()) {
++                            Text("Pairing lewat notifikasi")
++                        }
++                        OutlinedButton(
++                            onClick = {
++                                onClearPairingState()
++                                showPairSheet = true
++                            },
++                            modifier = Modifier.fillMaxWidth()
++                        ) { Text("Pairing manual (split-screen)") }
++                    }
++
++                    Text(if (wirelessSupported) "3. Hubungkan" else "Hubungkan", fontWeight = FontWeight.SemiBold)
++                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        Button(
++                            enabled = connectService != null && !connected,
++                            onClick = { connectService?.let { onConnect(it.host, it.port) } },
++                            modifier = Modifier.weight(1f)
++                        ) { Text("Hubungkan otomatis") }
++                        OutlinedButton(
++                            onClick = { showConnectSheet = true },
++                            modifier = Modifier.weight(1f)
++                        ) { Text("Manual") }
++                    }
++                    if (connected) {
++                        OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
++                            Text("Putuskan sesi")
++                        }
++                    }
++                }
++            }
++        }
++
++        // Layanan terdeteksi
++        item {
++            Row(
++                modifier = Modifier.fillMaxWidth(),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.SpaceBetween
++            ) {
++                Text("Layanan terdeteksi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
++                TextButton(onClick = onRestartDiscovery) { Text("Pindai ulang") }
++            }
++        }
++        if (services.isEmpty()) {
++            item {
++                Text(
++                    "Belum ada layanan. Pastikan Debugging nirkabel aktif dan perangkat tersambung Wi-Fi.",
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++        } else {
++            items(services, key = { "${it.serviceType}:${it.serviceName}" }) { svc ->
++                val isPairing = svc.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
++                Card(
++                    modifier = Modifier.fillMaxWidth(),
++                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
++                ) {
++                    Row(
++                        modifier = Modifier.padding(14.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.SpaceBetween
++                    ) {
++                        Column(Modifier.weight(1f)) {
++                            Text(if (isPairing) "Pairing" else "Koneksi", fontWeight = FontWeight.SemiBold)
++                            Text("${svc.host}:${svc.port}", style = MaterialTheme.typography.bodySmall)
++                        }
++                        TextButton(onClick = {
++                            if (isPairing) {
++                                pairHost = svc.host
++                                pairPort = svc.port.toString()
++                                onClearPairingState()
++                                showPairSheet = true
++                            } else {
++                                onConnect(svc.host, svc.port)
++                            }
++                        }) { Text(if (isPairing) "Pasangkan" else "Hubungkan") }
++                    }
++                }
++            }
++        }
++
++        // Log aktivitas
++        item {
++            Row(
++                modifier = Modifier.fillMaxWidth(),
++                verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.SpaceBetween
++            ) {
++                Text("Aktivitas proses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
++                TextButton(onClick = onClearActivity) { Text("Bersihkan") }
++            }
++        }
++        if (activity.isEmpty()) {
++            item {
++                Text(
++                    "Belum ada aktivitas.",
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant
++                )
++            }
++        } else {
++            items(activity.asReversed()) { line ->
++                Text(
++                    text = line,
++                    fontFamily = FontFamily.Monospace,
++                    fontSize = 12.sp,
++                    color = MaterialTheme.colorScheme.onSurface
++                )
++            }
++        }
++    }
++
++    if (showPairSheet) {
++        WirelessPairingSheet(
++            pairHost = pairHost,
++            pairPort = pairPort,
++            pairCode = pairCode,
++            pairingState = pairingState,
++            onPairHostChange = { pairHost = it },
++            onPairPortChange = { pairPort = it },
++            onPairCodeChange = { pairCode = it },
++            onPairSubmit = {
++                val port = pairPort.toIntOrNull()
++                if (port != null) onPair(pairHost.trim(), port, pairCode)
++            },
++            onDismiss = { showPairSheet = false }
++        )
++    }
++
++    if (showConnectSheet) {
++        ManualConnectSheet(
++            manualHost = manualHost,
++            manualPort = manualPort,
++            onManualHostChange = { manualHost = it },
++            onManualPortChange = { manualPort = it.filter(Char::isDigit) },
++            onConnectSubmit = {
++                val port = manualPort.toIntOrNull()
++                if (port != null) {
++                    onConnect(manualHost.trim(), port)
++                    showConnectSheet = false
++                }
++            },
++            onDismiss = { showConnectSheet = false }
++        )
++    }
++}
