@@ -87,6 +87,7 @@ fun ScriptsScreen(
     onConfirmLoadedShell: (Boolean, Boolean) -> Unit,
     onDismissLoadedShell: () -> Unit,
     onImportAxManager: () -> Unit,
+    onInstallBuiltinBoost: () -> Unit = {},
     activeWebUiSession: com.example.ui.ShellBridgeViewModel.PluginWebUiSession? = null,
     onOpenWebUi: (ShellScriptEntity) -> Unit = {},
     onDismissWebUi: () -> Unit = {},
@@ -172,16 +173,29 @@ fun ScriptsScreen(
                 }
 
                 item {
-                    OutlinedButton(
-                        onClick = onImportAxManager,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("import_axmanager_button")
-                    ) {
-                        Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ambil plugin dari AxManager")
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onImportAxManager,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("import_axmanager_button")
+                        ) {
+                            Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ambil plugin dari AxManager")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onInstallBuiltinBoost,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Tambah Module VVIP Performance Boost")
+                        }
                     }
                 }
 
