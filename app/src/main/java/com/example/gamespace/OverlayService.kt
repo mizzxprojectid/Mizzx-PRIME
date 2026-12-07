@@ -346,8 +346,7 @@ class OverlayService : Service() {
                     setWindowFocusable(false)
                     applyLiveDpi(v)
                 } else {
-                    appendOutput("Masukkan angka DPI 320–1200.
-")
+                    appendOutput("Masukkan angka DPI 320–1200.\n")
                 }
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }

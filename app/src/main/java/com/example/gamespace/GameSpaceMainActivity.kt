@@ -1,5 +1,11 @@
 package com.example.gamespace
 
+import androidx.compose.ui.text.input.KeyboardType
+
+import androidx.compose.foundation.text.KeyboardOptions
+
+import androidx.compose.material3.OutlinedTextField
+
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.NotificationManager
