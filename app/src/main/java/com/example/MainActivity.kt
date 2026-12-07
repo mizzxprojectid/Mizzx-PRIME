@@ -392,7 +392,7 @@ fun ShellBridgeApp(
                             },
                             onDismissLoadedShell = viewModel::dismissPendingShellLoad,
                             onImportAxManager = { viewModel.importAxManagerPlugins() },
-                            onInstallBuiltinBoost = { viewModel.installBuiltinPerformanceModule() },
+                            builtinPresets = viewModel.builtinPresets,
                             activeWebUiSession = activeWebUiSession,
                             onOpenWebUi = { script -> viewModel.openPluginWebUi(script) },
                             onDismissWebUi = { viewModel.dismissPluginWebUi() },
