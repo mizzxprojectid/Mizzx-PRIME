@@ -90,6 +90,8 @@ class OverlayService : Service() {
     @Volatile private var pingMs: Int? = null
     private var params: WindowManager.LayoutParams? = null
     private var keepScreenOn: Boolean = false
+    @Volatile private var dpiChangedInOverlay: Boolean = false
+    private var dpiBarView: LinearLayout? = null
 
     private var statsText: TextView? = null
     private var panel: LinearLayout? = null
@@ -283,6 +285,18 @@ class OverlayService : Service() {
             chip("Hemat") { quickSaverProfile() },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
         )
+        quick.addView(
+            chip("Aim") { quickToggleCrosshair() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        )
+        quick.addView(
+            chip("DPI") {
+                dpiBarView?.let { bar ->
+                    bar.visibility = if (bar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        )
         val quickScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             addView(quick)
@@ -290,6 +304,62 @@ class OverlayService : Service() {
         panelView.addView(
             quickScroll,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        )
+
+        val dpiBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        dpiBarView = dpiBar
+        val dpiChips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        dpiChips.addView(chip("Reset") { applyLiveDpi(null) })
+        listOf(500, 600, 720).forEach { dpVal ->
+            dpiChips.addView(
+                chip("${dpVal}dp") { applyLiveDpi(dpVal) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+            )
+        }
+        val dpiInput = EditText(ctx).apply {
+            hint = "dp"
+            setHintTextColor(MUTED)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            background = roundedBg(FIELD_BG, 8, Color.parseColor("#2E2629"))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
+                v.onTouchEvent(ev)
+            }
+        }
+        dpiChips.addView(
+            dpiInput,
+            LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        )
+        dpiChips.addView(
+            chip("Set") {
+                val v = dpiInput.text?.toString()?.trim()?.toIntOrNull()
+                if (v != null && v in 320..1200) {
+                    setWindowFocusable(false)
+                    applyLiveDpi(v)
+                } else {
+                    appendOutput("Masukkan angka DPI 320–1200.
+")
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        )
+        val dpiScroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(dpiChips)
+        }
+        dpiBar.addView(dpiScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        panelView.addView(
+            dpiBar,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
         )
 
         val outTv = TextView(ctx).apply {
@@ -804,7 +874,8 @@ class OverlayService : Service() {
         shell = null
         if (sh != null && sessionTs > 0L && sh.isPrivileged()) {
             // Pulihkan profil performa (fixed performance, animasi, Game Mode) lalu lepas koneksi shell.
-            val restore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
+            val baseRestore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
+            val restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
             CoroutineScope(Dispatchers.IO).launch {
                 runCatching { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } }
                 sh.dispose()
@@ -870,6 +941,52 @@ class OverlayService : Service() {
         runCatching {
             wm.addView(view, lp)
             crosshairView = view
+        }
+    }
+
+    private fun quickToggleCrosshair() {
+        val current = PrimeStore.loadCrosshairConfig(this)
+        val next = current.copy(enabled = !current.enabled)
+        PrimeStore.saveCrosshairConfig(this, next)
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
+        if (next.enabled) {
+            buildCrosshair()
+            appendOutput("Crosshair diaktifkan.\n")
+        } else {
+            appendOutput("Crosshair dimatikan.\n")
+        }
+    }
+
+    private fun applyLiveDpi(targetWidthDp: Int?) {
+        val sh = shell ?: return
+        if (!sh.isPrivileged()) {
+            appendOutput("Ubah DPI butuh Shizuku aktif.\n")
+            return
+        }
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        val cmd = if (targetWidthDp == null) {
+            dpiChangedInOverlay = false
+            "wm density reset && echo 'DPI dikembalikan ke default.'"
+        } else {
+            dpiChangedInOverlay = true
+            "phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1); " +
+                "pw=\$(echo \"\$phys\" | cut -dx -f1); ph=\$(echo \"\$phys\" | cut -dx -f2); " +
+                "short_px=\$pw; if [ \"\$ph\" -lt \"\$pw\" ] 2>/dev/null; then short_px=\$ph; fi; " +
+                "ndpi=\$(( (short_px * 160) / $targetWidthDp )); if [ \"\$ndpi\" -lt 160 ]; then ndpi=160; fi; " +
+                "wm density \"\$ndpi\" && echo \"DPI disetel ke ${targetWidthDp}dp (density \$ndpi).\""
+        }
+        runJob = scope.launch {
+            try {
+                collectToOutput(sh.runCommand(cmd))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            }
         }
     }
 

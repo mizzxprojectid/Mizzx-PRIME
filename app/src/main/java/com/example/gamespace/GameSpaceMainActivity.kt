@@ -1093,6 +1093,7 @@ fun TweakTabContent(
     var animScale by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.animScale(ctx, pkg) else "1.0") }
     var hz by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.refreshRate(ctx, pkg) else "default") }
     var dpiDp by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dpiScale(ctx, pkg) else "default") }
+    var customDpiInput by remember(pkg) { mutableStateOf(if (dpiDp != "default") dpiDp else "") }
     var bright by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.brightnessPercent(ctx, pkg) else -1) }
     var dns by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dnsPreset(ctx, pkg) else "default") }
     var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
@@ -1170,9 +1171,47 @@ fun TweakTabContent(
                         OptionChipRow(
                             options = listOf("default" to "Default", "500" to "500dp", "600" to "600dp", "720" to "720dp"),
                             selected = dpiDp,
-                            onSelect = { dpiDp = it; PrimeStore.setDpiScale(ctx, pkg, it) }
+                            onSelect = {
+                                dpiDp = it
+                                customDpiInput = if (it == "default") "" else it
+                                PrimeStore.setDpiScale(ctx, pkg, it)
+                            }
                         )
-                        Text("Membuat geseran aim lebih enteng tanpa menurunkan grafik (otomatis reset saat keluar Overlay).", color = PMuted, fontSize = 11.sp)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customDpiInput,
+                                onValueChange = { txt -> customDpiInput = txt.filter { it.isDigit() }.take(4) },
+                                placeholder = { Text("Custom dp (320–1200)", fontSize = 12.sp) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val v = customDpiInput.toIntOrNull()
+                                    if (v != null && v in 320..1200) {
+                                        dpiDp = v.toString()
+                                        PrimeStore.setDpiScale(ctx, pkg, dpiDp)
+                                        Toast.makeText(ctx, "DPI custom ${dpiDp}dp disimpan", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(ctx, "Masukkan angka 320 sampai 1200", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PRed),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Simpan", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                        Text(
+                            "Aktif: ${if (dpiDp == "default") "Default" else "${dpiDp}dp"} • Membuat aim lebih enteng tanpa menurunkan grafik (otomatis reset saat keluar Overlay).",
+                            color = PMuted,
+                            fontSize = 11.sp
+                        )
 
                         HorizontalDivider(color = PLine, thickness = 1.dp)
                         Text("Kunci kecerahan layar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)

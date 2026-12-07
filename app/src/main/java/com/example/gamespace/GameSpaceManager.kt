@@ -465,7 +465,7 @@ class GameSpaceManager(private val context: Context) {
                         }
                     }
                     val dpInt = targetWidthDp?.toIntOrNull()
-                    if (dpInt != null && dpInt in 360..900) {
+                    if (dpInt != null && dpInt in 320..1200) {
                         appendLine("phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1)")
                         appendLine("if [ -n \"\$phys\" ]; then")
                         appendLine("  pw=\$(echo \"\$phys\" | cut -dx -f1)")
