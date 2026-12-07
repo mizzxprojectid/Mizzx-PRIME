@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -49,10 +50,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Foreground service powering Mizzx PRIME Game Turbo:
- * - Monitors foreground game launches (via UsageStats or explicit launcher events)
- * - Displays an interactive floating Game Panel overlay (collapsed edge tab + full panel)
- * - Provides live FPS, RAM, Temp, Profile switching, RAM Boost, DND, and Media Volume controls
+ * Foreground service powering Mizzx PRIME Game Turbo (ROG / Black Shark Edge Sidebar Style):
+ * - Collapsed state: slim translucent edge handle snapped to left or right screen edge
+ * - Tap or swipe inward from edge to expand sleek vertical gaming sidebar
+ * - Monitors foreground game launches and provides live FPS, RAM, Temp, Profile, Boost, DND & Volume controls
  */
 class GameTurboService : Service() {
 
@@ -69,6 +70,7 @@ class GameTurboService : Service() {
 
     private var isPanelExpanded = false
     private var isPreviewPinned = false
+    private var isDockedRight = false
     private var activeGamePackage: String? = null
     private var activeGameLabel: String? = null
     private var gameSessionStartMs: Long = 0L
@@ -82,10 +84,11 @@ class GameTurboService : Service() {
     private var rootParams: WindowManager.LayoutParams? = null
     private var rootDrawable: GradientDrawable? = null
 
-    // Collapsed handle widgets
-    private var handleTextView: TextView? = null
+    // Collapsed edge bar widgets
+    private var edgeAccentBarView: View? = null
+    private var edgeFpsMiniTextView: TextView? = null
 
-    // Expanded panel widgets
+    // Expanded sidebar widgets
     private var panelGameTitleView: TextView? = null
     private var panelTimerView: TextView? = null
     private var panelFpsValueView: TextView? = null
@@ -259,7 +262,6 @@ class GameTurboService : Service() {
             gameSpaceManager.detectForegroundPackage()
         } ?: return
 
-        // Keep current state when user interacts with system UI / notification shade / our own app
         if (foregroundPkg == packageName || foregroundPkg == "com.android.systemui") {
             return
         }
@@ -295,7 +297,7 @@ class GameTurboService : Service() {
             val gameProfile = currentPrefs.gameGraphicsProfiles[packageName]?.performanceProfile
                 ?: currentPrefs.gameProfile
             isPreviewPinned = false
-            setStatusBanner("Game Turbo aktif untuk $label (${gameProfile.label})")
+            setStatusBanner("Sidebar aktif: $label (${gameProfile.label})")
             if (currentPrefs.gamePanelAutoExpand || fromExplicitLaunch) {
                 setPanelExpanded(true)
             } else {
@@ -348,7 +350,7 @@ class GameTurboService : Service() {
     private fun setStatusBanner(message: String) {
         statusBannerMessage = message
         serviceScope.launch {
-            delay(3500L)
+            delay(3200L)
             if (statusBannerMessage == message) {
                 statusBannerMessage = null
                 refreshUi()
@@ -364,7 +366,7 @@ class GameTurboService : Service() {
                 "Game Turbo Mizzx PRIME",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Mendeteksi game yang dibuka dan menampilkan Game Panel mengambang"
+                description = "Sidebar Edge ROG/Black Shark untuk kontrol game mengambang"
             }
             manager.createNotificationChannel(channel)
         }
@@ -392,10 +394,10 @@ class GameTurboService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Mizzx PRIME • Game Turbo Siap")
-            .setContentText("Game Panel otomatis muncul setiap game dibuka.")
+            .setContentTitle("Mizzx PRIME • Edge Sidebar Aktif")
+            .setContentText("Geser bilah tipis di tepi layar untuk membuka Game Sidebar.")
             .setContentIntent(openAppIntent)
-            .addAction(0, "Buka Panel", showPanelIntent)
+            .addAction(0, "Buka Sidebar", showPanelIntent)
             .addAction(0, "Matikan", stopIntent)
             .setOngoing(true)
             .build()
@@ -415,23 +417,18 @@ class GameTurboService : Service() {
         }
 
         val density = resources.displayMetrics.density
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16 * density
-            setColor(Color.argb(240, 11, 15, 20))
-            setStroke((1.5f * density).roundToInt(), profileAccentColor(currentPrefs.gameProfile))
-        }
+        val bg = buildEdgeSurfaceDrawable(density, expanded = false, accent = profileAccentColor(currentPrefs.gameProfile))
         rootDrawable = bg
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg
-            elevation = 12 * density
+            elevation = 14 * density
         }
         rootContainer = root
 
-        val collapsed = buildCollapsedHandle(density)
-        val expanded = buildExpandedPanel(density)
+        val collapsed = buildCollapsedEdgeHandle(density)
+        val expanded = buildExpandedSidebarPanel(density)
         expanded.visibility = View.GONE
 
         collapsedHandleView = collapsed
@@ -455,71 +452,101 @@ class GameTurboService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (12 * density).roundToInt()
-            y = (140 * density).roundToInt()
+            x = 0
+            y = (160 * density).roundToInt()
         }
         rootParams = params
 
-        attachDragListener(collapsed, params) {
-            isPreviewPinned = true
-            setPanelExpanded(true)
-        }
-        attachDragListener(expanded, params, onTap = null)
+        attachEdgeHandleGestureListener(collapsed, params)
+        attachSidebarDragListener(expanded, params)
 
         runCatching { windowManager?.addView(root, params) }
         refreshUi()
     }
 
-    private fun buildCollapsedHandle(density: Float): LinearLayout {
-        val padH = (11 * density).roundToInt()
-        val padV = (8 * density).roundToInt()
+    /**
+     * Bilah tepi tipis ala ROG / Black Shark (menempel rata ke sisi kiri/kanan layar)
+     */
+    private fun buildCollapsedEdgeHandle(density: Float): LinearLayout {
+        val handleWidth = (22 * density).roundToInt()
+        val handleHeight = (74 * density).roundToInt()
         val handle = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(padH, padV, padH, padV)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(handleWidth, handleHeight)
+            setPadding((3 * density).roundToInt(), (8 * density).roundToInt(), (3 * density).roundToInt(), (8 * density).roundToInt())
         }
-        val label = TextView(this).apply {
-            text = "⚡ TURBO"
-            setTextColor(Color.rgb(46, 229, 157))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+
+        val accentBar = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                (3.5f * density).roundToInt(),
+                (44 * density).roundToInt()
+            )
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 4 * density
+                setColor(profileAccentColor(currentPrefs.gameProfile))
+            }
+        }
+        edgeAccentBarView = accentBar
+
+        val miniFps = TextView(this).apply {
+            text = "⚡"
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(226, 232, 240))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = (2 * density).roundToInt()
+            }
         }
-        handleTextView = label
-        handle.addView(label)
+        edgeFpsMiniTextView = miniFps
+
+        handle.addView(accentBar)
+        handle.addView(miniFps)
         return handle
     }
 
-    private fun buildExpandedPanel(density: Float): LinearLayout {
-        val panelWidth = (284 * density).roundToInt()
-        val pad = (14 * density).roundToInt()
-        val panel = LinearLayout(this).apply {
+    /**
+     * Sidebar vertikal ramping ala ROG / Black Shark saat diperluas
+     */
+    private fun buildExpandedSidebarPanel(density: Float): LinearLayout {
+        val sidebarWidth = (238 * density).roundToInt()
+        val maxScrollHeight = (resources.displayMetrics.heightPixels * 0.78f).roundToInt()
+        val pad = (12 * density).roundToInt()
+
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(panelWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(sidebarWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
             setPadding(pad, pad, pad, pad)
         }
 
-        // Header row: title + timer + minimize + close
+        // Header: Emblem + Game Name + Collapse & Stop buttons
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val gameTitle = TextView(this).apply {
-            text = "⚡ GAME TURBO"
-            setTextColor(Color.rgb(241, 245, 249))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            text = "⚡ GAME SIDEBAR"
+            setTextColor(Color.rgb(248, 250, 252))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(Typeface.DEFAULT_BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         val timerLabel = TextView(this).apply {
-            text = "Panel Siaga • 00:00"
+            text = "Siaga • 00:00"
             setTextColor(Color.rgb(148, 163, 184))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.MONOSPACE
         }
         panelGameTitleView = gameTitle
@@ -527,7 +554,8 @@ class GameTurboService : Service() {
         titleCol.addView(gameTitle)
         titleCol.addView(timerLabel)
 
-        val minBtn = createHeaderChip(density, "—") {
+        val collapseArrow = if (isDockedRight) "›" else "‹"
+        val minBtn = createHeaderChip(density, collapseArrow) {
             isPreviewPinned = false
             setPanelExpanded(false)
         }
@@ -537,23 +565,32 @@ class GameTurboService : Service() {
                 stopSelf()
             }
         }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginStart = (6 * density).roundToInt()
+            (layoutParams as LinearLayout.LayoutParams).marginStart = (5 * density).roundToInt()
         }
 
         header.addView(titleCol)
         header.addView(minBtn)
         header.addView(closeBtn)
-        panel.addView(header)
+        outer.addView(header)
 
-        // Metrics row
-        val metricsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // Scrollable body so sidebar remains accessible even in landscape mode
+        val scrollBody = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (10 * density).roundToInt()
+                topMargin = (8 * density).roundToInt()
             }
+        }
+
+        val contentCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // Telemetry strip: FPS | RAM | SUHU
+        val metricsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
         }
         val fpsTile = createMetricBox(density, "FPS")
         val ramTile = createMetricBox(density, "RAM")
@@ -562,26 +599,13 @@ class GameTurboService : Service() {
         panelRamValueView = ramTile.second
         panelTempValueView = tempTile.second
 
-        metricsRow.addView(fpsTile.first, metricLp(density, endMargin = 6))
-        metricsRow.addView(ramTile.first, metricLp(density, endMargin = 6))
+        metricsRow.addView(fpsTile.first, metricLp(density, endMargin = 5))
+        metricsRow.addView(ramTile.first, metricLp(density, endMargin = 5))
         metricsRow.addView(tempTile.first, metricLp(density, endMargin = 0))
-        panel.addView(metricsRow)
+        contentCol.addView(metricsRow)
 
-        // Mode switcher row
-        val modeHeader = TextView(this).apply {
-            text = "MODE PERFORMA"
-            setTextColor(Color.rgb(148, 163, 184))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTypeface(Typeface.DEFAULT_BOLD)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (10 * density).roundToInt()
-                bottomMargin = (5 * density).roundToInt()
-            }
-        }
-        panel.addView(modeHeader)
+        // Section: MODE PERFORMA
+        contentCol.addView(createSectionCaption(density, "MODE PERFORMA"))
 
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -589,8 +613,8 @@ class GameTurboService : Service() {
         val profileMap = LinkedHashMap<GamePerformanceProfile, TextView>()
         val labels = mapOf(
             GamePerformanceProfile.BATTERY_SAVER to "Hemat",
-            GamePerformanceProfile.BALANCED to "Seimbang",
-            GamePerformanceProfile.PRO_GAMING to "Turbo"
+            GamePerformanceProfile.BALANCED to "Normal",
+            GamePerformanceProfile.PRO_GAMING to "X-Mode"
         )
         GamePerformanceProfile.entries.forEachIndexed { idx, profile ->
             val btn = createActionPill(density, labels[profile] ?: profile.label) {
@@ -599,96 +623,121 @@ class GameTurboService : Service() {
             profileMap[profile] = btn
             modeRow.addView(
                 btn,
-                metricLp(density, endMargin = if (idx < GamePerformanceProfile.entries.lastIndex) 6 else 0)
+                metricLp(density, endMargin = if (idx < GamePerformanceProfile.entries.lastIndex) 5 else 0)
             )
         }
         panelProfileButtons = profileMap
-        panel.addView(modeRow)
+        contentCol.addView(modeRow)
 
-        // Quick action tools row: Boost RAM, DND, FPS Pill
-        val toolsRow = LinearLayout(this).apply {
+        // Section: FITUR CEPAT (2x2 Grid ala ROG Armoury Crate)
+        contentCol.addView(createSectionCaption(density, "ALAT GAMING"))
+
+        val gridRow1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (10 * density).roundToInt()
-            }
         }
         val boostBtn = createActionPill(density, "Boost RAM") { boostRamFromPanel() }
         val dndBtn = createActionPill(density, "Fokus DND") { toggleDndFromPanel() }
-        val hudBtn = createActionPill(density, "FPS HUD") { toggleFpsOverlayFromPanel() }
         panelBoostBtnView = boostBtn
         panelDndBtnView = dndBtn
-        panelFpsHudBtnView = hudBtn
-        toolsRow.addView(boostBtn, metricLp(density, endMargin = 6))
-        toolsRow.addView(dndBtn, metricLp(density, endMargin = 6))
-        toolsRow.addView(hudBtn, metricLp(density, endMargin = 0))
-        panel.addView(toolsRow)
+        gridRow1.addView(boostBtn, metricLp(density, endMargin = 5))
+        gridRow1.addView(dndBtn, metricLp(density, endMargin = 0))
+        contentCol.addView(gridRow1)
 
-        // Media volume + open app row
-        val bottomRow = LinearLayout(this).apply {
+        val gridRow2 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (8 * density).roundToInt()
+                topMargin = (5 * density).roundToInt()
             }
         }
-        val volDown = createActionPill(density, "Vol -") { adjustVolume(-1) }
-        val volLabel = TextView(this).apply {
-            text = "Vol --%"
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(203, 213, 225))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.MONOSPACE
-        }
-        val volUp = createActionPill(density, "Vol +") { adjustVolume(1) }
-        val openAppBtn = createActionPill(density, "Mizzx") {
+        val hudBtn = createActionPill(density, "FPS HUD") { toggleFpsOverlayFromPanel() }
+        val openAppBtn = createActionPill(density, "Mizzx App") {
             val openIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             runCatching { startActivity(openIntent) }
         }
+        panelFpsHudBtnView = hudBtn
+        gridRow2.addView(hudBtn, metricLp(density, endMargin = 5))
+        gridRow2.addView(openAppBtn, metricLp(density, endMargin = 0))
+        contentCol.addView(gridRow2)
+
+        // Section: AUDIO MEDIA
+        contentCol.addView(createSectionCaption(density, "VOLUME MEDIA"))
+
+        val volRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val volDown = createActionPill(density, "−") { adjustVolume(-1) }
+        val volLabel = TextView(this).apply {
+            text = "--%"
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(226, 232, 240))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val volUp = createActionPill(density, "+") { adjustVolume(1) }
         panelVolumeLabelView = volLabel
 
-        bottomRow.addView(volDown, metricLp(density, endMargin = 4))
-        bottomRow.addView(volLabel, metricLp(density, endMargin = 4))
-        bottomRow.addView(volUp, metricLp(density, endMargin = 6))
-        bottomRow.addView(openAppBtn, metricLp(density, endMargin = 0))
-        panel.addView(bottomRow)
+        volRow.addView(volDown, metricLp(density, endMargin = 4))
+        volRow.addView(volLabel, metricLp(density, endMargin = 4))
+        volRow.addView(volUp, metricLp(density, endMargin = 0))
+        contentCol.addView(volRow)
 
-        // Status banner line
+        // Status feedback banner
         val statusLine = TextView(this).apply {
             visibility = View.GONE
             setTextColor(Color.rgb(46, 229, 157))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (8 * density).roundToInt()
+                topMargin = (7 * density).roundToInt()
             }
         }
         panelStatusView = statusLine
-        panel.addView(statusLine)
+        contentCol.addView(statusLine)
 
-        return panel
+        scrollBody.addView(contentCol)
+        if (resources.displayMetrics.heightPixels < (480 * density)) {
+            scrollBody.layoutParams.height = maxScrollHeight
+        }
+        outer.addView(scrollBody)
+        return outer
+    }
+
+    private fun createSectionCaption(density: Float, label: String): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.rgb(148, 163, 184))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTypeface(Typeface.DEFAULT_BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (9 * density).roundToInt()
+                bottomMargin = (4 * density).roundToInt()
+            }
+        }
     }
 
     private fun createHeaderChip(density: Float, textValue: String, onClick: () -> Unit): TextView {
-        val sizePx = (28 * density).roundToInt()
+        val sizePx = (26 * density).roundToInt()
         return TextView(this).apply {
             text = textValue
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(203, 213, 225))
+            setTextColor(Color.rgb(226, 232, 240))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(Typeface.DEFAULT_BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(180, 30, 41, 59))
+                setColor(Color.argb(190, 30, 41, 59))
             }
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             setOnClickListener { onClick() }
@@ -699,23 +748,23 @@ class GameTurboService : Service() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((6 * density).roundToInt(), (6 * density).roundToInt(), (6 * density).roundToInt(), (6 * density).roundToInt())
+            setPadding((4 * density).roundToInt(), (5 * density).roundToInt(), (4 * density).roundToInt(), (5 * density).roundToInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
-                setColor(Color.argb(190, 22, 30, 41))
-                setStroke((1 * density).roundToInt(), Color.argb(110, 71, 85, 105))
+                cornerRadius = 8 * density
+                setColor(Color.argb(195, 20, 27, 38))
+                setStroke((1 * density).roundToInt(), Color.argb(115, 71, 85, 105))
             }
         }
         val title = TextView(this).apply {
             text = label
             setTextColor(Color.rgb(148, 163, 184))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
         }
         val value = TextView(this).apply {
             text = "--"
             setTextColor(Color.rgb(46, 229, 157))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
         }
@@ -731,13 +780,13 @@ class GameTurboService : Service() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(Color.rgb(226, 232, 240))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTypeface(Typeface.DEFAULT_BOLD)
-            setPadding((6 * density).roundToInt(), (8 * density).roundToInt(), (6 * density).roundToInt(), (8 * density).roundToInt())
+            setPadding((5 * density).roundToInt(), (7 * density).roundToInt(), (5 * density).roundToInt(), (7 * density).roundToInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
-                setColor(Color.argb(200, 26, 35, 48))
+                cornerRadius = 8 * density
+                setColor(Color.argb(205, 24, 33, 46))
                 setStroke((1 * density).roundToInt(), Color.argb(130, 71, 85, 105))
             }
             setOnClickListener { onClick() }
@@ -830,10 +879,39 @@ class GameTurboService : Service() {
         isPanelExpanded = expanded
         collapsedHandleView?.visibility = if (expanded) View.GONE else View.VISIBLE
         expandedPanelView?.visibility = if (expanded) View.VISIBLE else View.GONE
+        snapOverlayToEdge(expanded)
         refreshUi()
+    }
+
+    /**
+     * Memastikan bilah tepi / sidebar selalu menempel rapat ke sisi kiri atau kanan layar
+     */
+    private fun snapOverlayToEdge(expanded: Boolean) {
         val container = rootContainer ?: return
         val params = rootParams ?: return
+        val density = resources.displayMetrics.density
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+
+        val targetWidth = if (expanded) (238 * density).roundToInt() else (22 * density).roundToInt()
+        params.x = if (isDockedRight) (screenW - targetWidth).coerceAtLeast(0) else 0
+        params.y = params.y.coerceIn((24 * density).roundToInt(), (screenH - (96 * density).roundToInt()).coerceAtLeast(48))
         runCatching { windowManager?.updateViewLayout(container, params) }
+    }
+
+    private fun buildEdgeSurfaceDrawable(density: Float, expanded: Boolean, accent: Int): GradientDrawable {
+        val r = if (expanded) 16 * density else 12 * density
+        val radii = if (isDockedRight) {
+            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        } else {
+            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        }
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(if (expanded) Color.argb(242, 10, 14, 20) else Color.argb(175, 10, 14, 20))
+            setStroke((1.5f * density).roundToInt(), accent)
+        }
     }
 
     private fun refreshUi() {
@@ -842,16 +920,20 @@ class GameTurboService : Service() {
             currentPrefs.gameGraphicsProfiles[it]?.performanceProfile
         } ?: currentPrefs.gameProfile
         val accent = profileAccentColor(activeProfile)
-        rootDrawable?.setStroke((1.5f * density).roundToInt(), accent)
 
-        val fpsVal = if (latestMetrics.fps > 0) "${latestMetrics.fps}" else "--"
-        val gameTitle = activeGameLabel
-        handleTextView?.apply {
-            text = if (gameTitle != null) "⚡ $fpsVal FPS" else "⚡ TURBO"
+        val newBg = buildEdgeSurfaceDrawable(density, expanded = isPanelExpanded, accent = accent)
+        rootDrawable = newBg
+        rootContainer?.background = newBg
+
+        (edgeAccentBarView?.background as? GradientDrawable)?.setColor(accent)
+        val fpsVal = if (latestMetrics.fps > 0) "${latestMetrics.fps}" else "⚡"
+        edgeFpsMiniTextView?.apply {
+            text = fpsVal
             setTextColor(accent)
         }
 
-        panelGameTitleView?.text = if (gameTitle != null) "⚡ $gameTitle" else "⚡ GAME TURBO PANEL"
+        val gameTitle = activeGameLabel
+        panelGameTitleView?.text = if (gameTitle != null) "⚡ $gameTitle" else "⚡ GAME SIDEBAR"
 
         val elapsedSec = if (gameSessionStartMs > 0L) {
             ((System.currentTimeMillis() - gameSessionStartMs) / 1000L).coerceAtLeast(0L)
@@ -861,16 +943,16 @@ class GameTurboService : Service() {
         val min = elapsedSec / 60L
         val sec = elapsedSec % 60L
         val timerFormatted = "%02d:%02d".format(min, sec)
-        val statusMode = if (gameTitle != null) "Game Aktif" else "Siaga"
+        val statusMode = if (gameTitle != null) "Aktif" else "Siaga"
         panelTimerView?.text = "$statusMode • ${activeProfile.label} • $timerFormatted"
 
         panelFpsValueView?.apply {
-            text = "$fpsVal FPS"
+            text = if (latestMetrics.fps > 0) "${latestMetrics.fps}" else "--"
             setTextColor(accent)
         }
-        panelRamValueView?.text = "${latestTelemetry.availableRamMb} MB"
+        panelRamValueView?.text = "${latestTelemetry.availableRamMb}M"
         panelTempValueView?.text = if (latestTelemetry.batteryTempC > 0f) {
-            "${"%.1f".format(latestTelemetry.batteryTempC)}°C"
+            "${"%.1f".format(latestTelemetry.batteryTempC)}°"
         } else {
             "${latestTelemetry.batteryPercent}%"
         }
@@ -881,11 +963,11 @@ class GameTurboService : Service() {
             btn.setTextColor(if (selected) Color.rgb(11, 15, 20) else Color.rgb(226, 232, 240))
             btn.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
+                cornerRadius = 8 * density
                 if (selected) {
                     setColor(pAccent)
                 } else {
-                    setColor(Color.argb(200, 26, 35, 48))
+                    setColor(Color.argb(205, 24, 33, 46))
                     setStroke((1 * density).roundToInt(), Color.argb(120, 71, 85, 105))
                 }
             }
@@ -897,11 +979,11 @@ class GameTurboService : Service() {
             setTextColor(if (active) Color.rgb(11, 15, 20) else Color.rgb(226, 232, 240))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
+                cornerRadius = 8 * density
                 if (active) {
                     setColor(Color.rgb(56, 189, 248))
                 } else {
-                    setColor(Color.argb(200, 26, 35, 48))
+                    setColor(Color.argb(205, 24, 33, 46))
                     setStroke((1 * density).roundToInt(), Color.argb(130, 71, 85, 105))
                 }
             }
@@ -913,11 +995,11 @@ class GameTurboService : Service() {
             setTextColor(if (active) Color.rgb(11, 15, 20) else Color.rgb(226, 232, 240))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10 * density
+                cornerRadius = 8 * density
                 if (active) {
                     setColor(Color.rgb(46, 229, 157))
                 } else {
-                    setColor(Color.argb(200, 26, 35, 48))
+                    setColor(Color.argb(205, 24, 33, 46))
                     setStroke((1 * density).roundToInt(), Color.argb(130, 71, 85, 105))
                 }
             }
@@ -925,7 +1007,7 @@ class GameTurboService : Service() {
 
         val volPct = ((latestTelemetry.mediaVolume.toFloat() / latestTelemetry.mediaMaxVolume.coerceAtLeast(1)) * 100f)
             .roundToInt()
-        panelVolumeLabelView?.text = "Vol $volPct%"
+        panelVolumeLabelView?.text = "$volPct%"
 
         val msg = statusBannerMessage
         panelStatusView?.apply {
@@ -941,10 +1023,14 @@ class GameTurboService : Service() {
         GamePerformanceProfile.PRO_GAMING -> Color.rgb(245, 158, 11)
     }
 
-    private fun attachDragListener(
+    /**
+     * Gesture khusus bilah tepi:
+     * - Tap atau geser ke arah dalam layar -> buka sidebar
+     * - Geser vertikal / pindah sisi -> auto-snap ke tepi kiri atau kanan layar
+     */
+    private fun attachEdgeHandleGestureListener(
         target: View,
-        params: WindowManager.LayoutParams,
-        onTap: (() -> Unit)?
+        params: WindowManager.LayoutParams
     ) {
         target.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0
@@ -954,6 +1040,10 @@ class GameTurboService : Service() {
             private var moved = false
 
             override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                val density = resources.displayMetrics.density
+                val screenW = resources.displayMetrics.widthPixels
+                val screenH = resources.displayMetrics.heightPixels
+
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         startX = params.x
@@ -967,17 +1057,76 @@ class GameTurboService : Service() {
                         val dx = (event.rawX - touchX).roundToInt()
                         val dy = (event.rawY - touchY).roundToInt()
                         if (abs(dx) > 6 || abs(dy) > 6) moved = true
-                        params.x = startX + dx
-                        params.y = startY + dy
+                        params.x = (startX + dx).coerceIn(0, (screenW - (22 * density).roundToInt()).coerceAtLeast(0))
+                        params.y = (startY + dy).coerceIn((24 * density).roundToInt(), (screenH - (96 * density).roundToInt()).coerceAtLeast(48))
                         rootContainer?.let { root ->
                             runCatching { windowManager?.updateViewLayout(root, params) }
                         }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) {
-                            onTap?.invoke()
+                        val dx = event.rawX - touchX
+                        val dy = event.rawY - touchY
+                        val swipedInward = (!isDockedRight && dx > 28 * density && abs(dx) > abs(dy)) ||
+                            (isDockedRight && dx < -28 * density && abs(dx) > abs(dy))
+
+                        if (!moved || swipedInward) {
+                            isPreviewPinned = true
+                            setPanelExpanded(true)
                             v?.performClick()
+                        } else {
+                            // Auto-snap ke tepi kiri atau kanan terdekat
+                            isDockedRight = event.rawX > (screenW / 2f)
+                            snapOverlayToEdge(expanded = false)
+                            refreshUi()
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+    }
+
+    /**
+     * Gesture pada sidebar yang sedang terbuka: geser ke arah tepi luar untuk melipat kembali
+     */
+    private fun attachSidebarDragListener(
+        target: View,
+        params: WindowManager.LayoutParams
+    ) {
+        target.setOnTouchListener(object : View.OnTouchListener {
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+
+            override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                val density = resources.displayMetrics.density
+                val screenH = resources.displayMetrics.heightPixels
+
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = (event.rawY - touchY).roundToInt()
+                        params.y = (startY + dy).coerceIn((24 * density).roundToInt(), (screenH - (160 * density).roundToInt()).coerceAtLeast(48))
+                        rootContainer?.let { root ->
+                            runCatching { windowManager?.updateViewLayout(root, params) }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = event.rawX - touchX
+                        val dy = event.rawY - touchY
+                        val swipedOutward = (!isDockedRight && dx < -36 * density && abs(dx) > abs(dy)) ||
+                            (isDockedRight && dx > 36 * density && abs(dx) > abs(dy))
+                        if (swipedOutward) {
+                            isPreviewPinned = false
+                            setPanelExpanded(false)
                         }
                         return true
                     }
