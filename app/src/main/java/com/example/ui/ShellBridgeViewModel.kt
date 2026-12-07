@@ -112,17 +112,15 @@ private class BoundedOutputCapture {
             content.toString()
         }
     }
-
-    private companion object {
-        val AX_PLUGIN_DIRS = listOf(
-            "/data/user/0/frb.axeron.manager/plugins",
-            "/data/user_de/0/frb.axeron.manager/plugins",
-            "/sdcard/Android/data/frb.axeron.manager/files/plugins",
-            "/data/local/tmp/axeron/plugins"
-        )
-        const val MAX_CHARS = 256 * 1024
-    }
 }
+
+private val AX_PLUGIN_DIRS = listOf(
+    "/data/user/0/frb.axeron.manager/plugins",
+    "/data/user_de/0/frb.axeron.manager/plugins",
+    "/sdcard/Android/data/frb.axeron.manager/files/plugins",
+    "/data/local/tmp/axeron/plugins"
+)
+private const val MAX_CHARS = 256 * 1024
 
 sealed class PairingUiState {
     data object Idle : PairingUiState()
