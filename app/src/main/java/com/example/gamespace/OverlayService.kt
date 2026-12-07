@@ -83,6 +83,7 @@ class OverlayService : Service() {
         private val RED = Color.parseColor("#FF2342")
         private val CYAN = Color.parseColor("#00E5FF")
         private val GOLD = Color.parseColor("#FFB020")
+        private val EMERALD = Color.parseColor("#00FF88")
         private val WING_BG = Color.argb(235, 14, 16, 22)
         private val PANEL_BG = Color.argb(230, 24, 20, 22)
         private val FIELD_BG = Color.parseColor("#0E0C0D")
@@ -226,40 +227,13 @@ class OverlayService : Service() {
         setOnClickListener { onClick() }
     }
 
-    private fun visorBg(strokeColor: Int, topRadiusDp: Int = 8, bottomInsetDp: Int = 14): Drawable = object : Drawable() {
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = WING_BG
-            style = Paint.Style.FILL
+    private fun pillBg(strokeColor: Int, radiusDp: Int = 20): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(WING_BG)
+            setStroke(dp(2), strokeColor)
         }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = strokeColor
-            strokeWidth = dp(2).toFloat()
-            style = Paint.Style.STROKE
-        }
-        override fun draw(canvas: Canvas) {
-            val w = bounds.width().toFloat()
-            val h = bounds.height().toFloat()
-            if (w <= 0f || h <= 0f) return
-            val pad = dp(1).toFloat()
-            val inset = dp(bottomInsetDp).toFloat().coerceAtMost(w / 6f)
-            val topCut = dp(topRadiusDp).toFloat().coerceAtMost(minOf(w, h) / 4f)
-            val path = Path().apply {
-                moveTo(pad + topCut, pad)
-                lineTo(w - pad - topCut, pad)
-                lineTo(w - pad, pad + topCut)
-                lineTo(w - pad - inset, h - pad)
-                lineTo(pad + inset, h - pad)
-                lineTo(pad, pad + topCut)
-                close()
-            }
-            canvas.drawPath(path, fillPaint)
-            canvas.drawPath(path, strokePaint)
-        }
-        override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha }
-        override fun setColorFilter(colorFilter: ColorFilter?) { fillPaint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
 
     private fun buildOverlay() {
         wm = getSystemService(WindowManager::class.java)
@@ -267,89 +241,87 @@ class OverlayService : Service() {
 
         val rootView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
         }
 
-        // --- Tactical Top Visor Bar (saat tertutup) ---
-        val visorBar = LinearLayout(ctx).apply {
+        // --- Pro-Esports Floating Pill (saat tertutup) ---
+        val pillRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = visorBg(GOLD, topRadiusDp = 6, bottomInsetDp = 12)
-            setPadding(dp(16), dp(5), dp(16), dp(6))
+            background = pillBg(EMERALD, radiusDp = 24)
+            setPadding(dp(10), dp(6), dp(8), dp(6))
             elevation = dp(6).toFloat()
         }
+        val statusDot = View(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(EMERALD)
+            }
+        }
+        pillRow.addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)))
 
         val stats = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat()))
             typeface = Typeface.MONOSPACE
             setSingleLine(true)
-            text = "FPS --  CPU --  RAM --  PING --"
+            text = "FPS -- • --ms"
+            setPadding(dp(7), 0, dp(8), 0)
         }
         statsText = stats
-        visorBar.addView(stats, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        pillRow.addView(stats, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        val term = chip("▼") { setPanelOpen(!panelOpen) }
+        val term = chip("⚡") { setPanelOpen(!panelOpen) }
         toggleBtn = term
         val close = chip("×") { stopSelf() }
-        visorBar.addView(term, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
-        visorBar.addView(close, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+        pillRow.addView(term, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        pillRow.addView(close, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })
 
         val alert = TextView(ctx).apply {
             setTextColor(GOLD)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
             typeface = Typeface.DEFAULT_BOLD
             visibility = View.GONE
-            setPadding(dp(8), dp(3), dp(8), 0)
+            setPadding(dp(6), dp(3), dp(6), 0)
         }
         alertText = alert
 
-        rootView.addView(visorBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        rootView.addView(pillRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         rootView.addView(alert, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // --- Panel Visor Turun (saat dibuka) ---
+        // --- Compact One-Thumb Quick Card (saat dibuka) ---
         val panelView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = visorBg(RED, topRadiusDp = 8, bottomInsetDp = 16)
-            setPadding(dp(18), dp(10), dp(18), dp(12))
+            background = pillBg(RED, radiusDp = 16)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             elevation = dp(8).toFloat()
             visibility = View.GONE
         }
 
-        // Baris 1: Tombol cepat utama (1 baris penuh)
-        val quick = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "RAM" to { quickCleanRam() },
-            "DND" to { quickToggleDnd() },
-            "Hemat" to { quickSaverProfile() },
-            "Aim" to { quickToggleCrosshair() },
-            "Shot" to { quickScreenshot() }
-        ).forEachIndexed { idx, (label, act) ->
-            quick.addView(
-                chip(label) { act() },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(6)
-                }
-            )
-        }
-        quick.addView(
-            chip("Keluar", danger = true) { exitGame() },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
-        )
-        panelView.addView(quick, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        // Baris aksi cepat (2 baris simetris untuk 1 ibu jari)
+        val arcRow1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        arcRow1.addView(chip("RAM") { quickCleanRam() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        arcRow1.addView(chip("Aim") { quickToggleCrosshair() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        arcRow1.addView(chip("DND") { quickToggleDnd() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        panelView.addView(arcRow1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // Baris 2: DPI Cepat + Custom
+        val arcRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        arcRow2.addView(chip("Hemat") { quickSaverProfile() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        arcRow2.addView(chip("Shot") { quickScreenshot() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        arcRow2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        panelView.addView(arcRow2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+
+        // Baris DPI cepat + custom
         val dpiBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         dpiBarView = dpiBar
         val dpiChips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        dpiChips.addView(chip("DPI Reset") { applyLiveDpi(null) })
+        dpiChips.addView(chip("Reset") { applyLiveDpi(null) })
         listOf(500, 600, 720).forEach { dpVal ->
             dpiChips.addView(
-                chip("${dpVal}dp") { applyLiveDpi(dpVal) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+                chip("${dpVal}") { applyLiveDpi(dpVal) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) }
             )
         }
         val dpiInput = EditText(ctx).apply {
@@ -361,13 +333,13 @@ class OverlayService : Service() {
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_NUMBER
             background = roundedBg(FIELD_BG, 8, Color.parseColor("#2E2629"))
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(7), dp(4), dp(7), dp(4))
             setOnTouchListener { v, ev ->
                 if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
                 v.onTouchEvent(ev)
             }
         }
-        dpiChips.addView(dpiInput, LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+        dpiChips.addView(dpiInput, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })
         dpiChips.addView(
             chip("Set") {
                 val v = dpiInput.text?.toString()?.trim()?.toIntOrNull()
@@ -378,7 +350,7 @@ class OverlayService : Service() {
                     appendOutput("Masukkan angka DPI 320–1200.\n")
                 }
             },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) }
         )
         val dpiScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
@@ -387,7 +359,11 @@ class OverlayService : Service() {
         dpiBar.addView(dpiScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panelView.addView(dpiBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
-        // Baris 3: Terminal Output + Input
+        // Terminal Mini (bisa dilipat agar hemat ruang)
+        val termBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         val outTv = TextView(ctx).apply {
             setTextColor(Color.parseColor("#E6E0E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
@@ -401,7 +377,7 @@ class OverlayService : Service() {
             addView(outTv)
         }
         outputScroll = scroll
-        panelView.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)).apply { topMargin = dp(8) })
+        termBox.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(82)).apply { topMargin = dp(8) })
 
         val inputRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -411,7 +387,7 @@ class OverlayService : Service() {
             hint = "shell > perintah"
             setHintTextColor(MUTED)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11.5f))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
             typeface = Typeface.MONOSPACE
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -431,14 +407,24 @@ class OverlayService : Service() {
         }
         input = edit
         inputRow.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        inputRow.addView(chip("Jalankan") { submitCommand() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-        inputRow.addView(chip("Pasang .sh") { pickScript() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-        inputRow.addView(chip("Stop") { stopRunning() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-        inputRow.addView(chip("Clear") { output.setLength(0); outputText?.text = "" }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-        panelView.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        inputRow.addView(chip("Run") { submitCommand() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })
+        termBox.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+
+        val termBtns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        termBtns.addView(chip("Pasang .sh") { pickScript() })
+        termBtns.addView(chip("Stop") { stopRunning() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })
+        termBtns.addView(chip("Clear") { output.setLength(0); outputText?.text = "" }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })
+        termBox.addView(termBtns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+
+        panelView.addView(termBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val termToggle = chip(">_ Terminal") {
+            termBox.visibility = if (termBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        panelView.addView(termToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         panel = panelView
-        rootView.addView(panelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        rootView.addView(panelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -449,9 +435,9 @@ class OverlayService : Service() {
                 (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = dp(6)
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(14)
+            y = dp(14)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         }
         params = lp
@@ -487,10 +473,10 @@ class OverlayService : Service() {
     private fun setPanelOpen(open: Boolean) {
         panelOpen = open
         panel?.visibility = if (open) View.VISIBLE else View.GONE
-        toggleBtn?.text = if (open) "▲" else "▼"
+        toggleBtn?.text = if (open) "−" else "⚡"
         val lp = params ?: return
         val dm = resources.displayMetrics
-        lp.width = if (open) (dm.widthPixels * 0.86f).roundToInt().coerceAtLeast(dp(300))
+        lp.width = if (open) dp(276).coerceAtMost(dm.widthPixels - dp(24))
         else WindowManager.LayoutParams.WRAP_CONTENT
         if (!open) {
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
