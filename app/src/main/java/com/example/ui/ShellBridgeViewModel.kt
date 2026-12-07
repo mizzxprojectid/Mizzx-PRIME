@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.adb.AdbClient
 import com.example.adb.AdbConnectionState
+import com.example.adb.AdbAutoConnector
 import com.example.adb.AdbKeyManager
 import com.example.adb.AdbMdnsDiscovery
 import com.example.adb.AdbPairingClient
@@ -558,6 +559,16 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             t = t.cause
         }
         return false
+    }
+
+    fun tryAutoReconnectAdb(context: Context) {
+        viewModelScope.launch {
+            if (connectionState.value !is AdbConnectionState.Connected && !shizukuStatus.value.isReady) {
+                AdbAutoConnector.tryAutoReconnect(context, adbClient) { host, port ->
+                    _snackbarEvents.tryEmit("Berhasil auto-reconnect ke $host:$port")
+                }
+            }
+        }
     }
 
     fun disconnectAdb() {

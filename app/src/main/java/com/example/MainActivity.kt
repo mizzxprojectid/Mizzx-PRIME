@@ -176,6 +176,7 @@ fun ShellBridgeApp(
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshShizukuStatus()
                 viewModel.refreshGameSpaceState()
+                viewModel.tryAutoReconnectAdb(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
