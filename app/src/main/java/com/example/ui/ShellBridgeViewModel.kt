@@ -1766,81 +1766,91 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Mengekstrak folder webroot/ milik plugin dari direktori AxManager lewat Shizuku/ADB
-     * ke cache lokal aplikasi, lalu membuka WebUI di dalam Mizzx PRIME+.
+     * Membuka WebUI plugin secara cepat menggunakan cache lokal (jika sudah pernah diekstrak)
+     * atau mengemas folder webroot/ dalam 1 perintah shell tunggal.
      */
-    fun openPluginWebUi(script: ShellScriptEntity) {
+    fun openPluginWebUi(script: ShellScriptEntity, forceRefresh: Boolean = false) {
         viewModelScope.launch {
             if (_isExecuting.value) {
                 _snackbarEvents.tryEmit("Perintah lain sedang berjalan. Tunggu hingga selesai.")
                 return@launch
             }
 
-            // Ambil MODDIR dari isi skrip atau tebak dari nama file
             val modDirRegex = Regex("""MODDIR="([^"]+)"""")
+            val safeName = script.fileName.removeSuffix(".sh").replace(Regex("[^A-Za-z0-9._-]"), "_")
             val modDir = modDirRegex.find(script.content)?.groupValues?.getOrNull(1)
-                ?: "/data/user_de/0/com.android.shell/axeron/plugins/${script.fileName.removeSuffix(".sh")}"
+                ?: "/data/user_de/0/com.android.shell/axeron/plugins/$safeName"
 
-            val (idCode, idOut) = executeSingleCommandString("id -u")
-            if (idCode != 0 || idOut.isBlank()) {
-                _snackbarEvents.tryEmit("Shizuku / Wireless ADB belum aktif. Aktifkan di tab Home terlebih dahulu.")
+            val outDir = File(getApplication<Application>().cacheDir, "webui/$safeName")
+            val cachedIndex = File(outDir, "index.html")
+            val cachedMeta = File(outDir, ".mizzx_meta")
+
+            // Buka instan dari cache jika sudah pernah diekstrak sebelumnya
+            if (!forceRefresh && cachedIndex.exists() && cachedMeta.exists()) {
+                val lines = runCatching { cachedMeta.readLines() }.getOrElse { emptyList() }
+                val savedDir = lines.getOrNull(0)?.takeIf { it.isNotBlank() } ?: modDir
+                val savedToken = lines.getOrNull(1).orEmpty()
+                _activeWebUiSession.value = PluginWebUiSession(
+                    title = script.name,
+                    modDir = savedDir,
+                    indexFile = cachedIndex,
+                    bridgeToken = savedToken
+                )
                 return@launch
             }
 
-            val checkCmd = """
+            // Gabungkan pengecekan, pembacaan token, dan pengemasan webroot dalam 1 perintah shell
+            val singleShotCmd = """
+                DIR=""
                 if [ -f "$modDir/webroot/index.html" ]; then
-                    echo "HAS_WEBROOT"
-                elif [ -f "/data/local/tmp/mizzx_modules/${script.fileName.removeSuffix(".sh")}/webroot/index.html" ]; then
-                    echo "HAS_TMP_WEBROOT"
+                    DIR="$modDir"
+                elif [ -f "/data/local/tmp/mizzx_modules/$safeName/webroot/index.html" ]; then
+                    DIR="/data/local/tmp/mizzx_modules/$safeName"
                 else
-                    echo "NO_WEBROOT"
+                    echo "ERR_NO_WEBROOT"
+                    exit 1
                 fi
+                TOK="${'$'}(cat /data/user_de/0/com.android.shell/axeron/axbridge/token 2>/dev/null || true)"
+                echo "@@META|${'$'}DIR|${'$'}TOK"
+                cd "${'$'}DIR/webroot" && tar -czf - . 2>/dev/null | base64 | tr -d '\n'
             """.trimIndent()
 
-            val (_, checkOut) = executeSingleCommandString(checkCmd)
-            val resolvedModDir = when {
-                checkOut.contains("HAS_WEBROOT") -> modDir
-                checkOut.contains("HAS_TMP_WEBROOT") -> "/data/local/tmp/mizzx_modules/${script.fileName.removeSuffix(".sh")}"
-                else -> {
-                    _snackbarEvents.tryEmit("Plugin ${script.name} tidak memiliki antarmuka WebUI (webroot/index.html tidak ditemukan).")
-                    return@launch
-                }
+            val (code, rawOut) = executeSingleCommandString(singleShotCmd)
+            if (rawOut.contains("ERR_NO_WEBROOT")) {
+                _snackbarEvents.tryEmit("Plugin ${script.name} tidak memiliki antarmuka WebUI (webroot/index.html tidak ditemukan).")
+                return@launch
             }
-
-            // Kemas folder webroot ke base64 agar bisa dirender WebView lokal dengan akses penuh ke API axeron/ksu
-            val packCmd = """
-                cd "$resolvedModDir/webroot" && tar -czf - . 2>/dev/null | base64 | tr -d '\n'
-            """.trimIndent()
-
-            val (packCode, b64Tar) = executeSingleCommandString(packCmd)
-            val (_, rawToken) = executeSingleCommandString(
-                "cat /data/user_de/0/com.android.shell/axeron/axbridge/token 2>/dev/null || true"
-            )
-
-            if (packCode != 0 || b64Tar.trim().isEmpty()) {
-                _snackbarEvents.tryEmit("Gagal memuat berkas WebUI dari $resolvedModDir/webroot.")
+            if (code != 0 || !rawOut.contains("@@META|")) {
+                _snackbarEvents.tryEmit("Shizuku / Wireless ADB belum siap atau gagal membaca WebUI.")
                 return@launch
             }
 
-            val targetDir = withContext(Dispatchers.IO) {
-                val safeFolder = script.fileName.removeSuffix(".sh").replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val outDir = File(getApplication<Application>().cacheDir, "webui/$safeFolder")
+            val metaLine = rawOut.lines().firstOrNull { it.startsWith("@@META|") }.orEmpty()
+            val metaParts = metaLine.split("|")
+            val resolvedModDir = metaParts.getOrNull(1)?.trim().orEmpty().ifEmpty { modDir }
+            val bridgeToken = metaParts.getOrNull(2)?.trim().orEmpty()
+            val b64Tar = rawOut.substringAfter(metaLine).trim()
+
+            if (b64Tar.isEmpty()) {
+                _snackbarEvents.tryEmit("Berkas WebUI kosong di $resolvedModDir/webroot.")
+                return@launch
+            }
+
+            val indexFile = withContext(Dispatchers.IO) {
                 if (outDir.exists()) outDir.deleteRecursively()
                 outDir.mkdirs()
 
                 val tarGzFile = File(outDir, "webroot.tar.gz")
-                tarGzFile.writeBytes(android.util.Base64.decode(b64Tar.trim(), android.util.Base64.DEFAULT))
-
-                // Ekstrak arsip webroot ke cacheDir aplikasi
+                tarGzFile.writeBytes(android.util.Base64.decode(b64Tar, android.util.Base64.DEFAULT))
                 ProcessBuilder("tar", "-xzf", tarGzFile.absolutePath, "-C", outDir.absolutePath)
                     .redirectErrorStream(true)
                     .start()
                     .waitFor()
                 tarGzFile.delete()
-                outDir
+                cachedMeta.writeText("$resolvedModDir\n$bridgeToken")
+                File(outDir, "index.html")
             }
 
-            val indexFile = File(targetDir, "index.html")
             if (!indexFile.exists()) {
                 _snackbarEvents.tryEmit("File index.html tidak ditemukan setelah ekstrak WebUI.")
                 return@launch
@@ -1850,17 +1860,16 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 title = script.name,
                 modDir = resolvedModDir,
                 indexFile = indexFile,
-                bridgeToken = rawToken.trim()
+                bridgeToken = bridgeToken
             )
         }
     }
 
     /**
-     * Dipanggil secara sinkron/blocking dari JavaScript Bridge WebUI (axeron.exec / ksu.exec)
-     * agar tombol-tombol di dalam WebUI langsung mengeksekusi perintah lewat Shizuku / ADB.
+     * Menjalankan perintah dari JavaScript Bridge WebUI (axeron / ksu) dan mengembalikan (exitCode, stdout).
      */
     fun executeWebUiCommandBlocking(command: String, modDir: String): Pair<Int, String> {
-        return kotlinx.coroutines.runBlocking {
+        return kotlinx.coroutines.runBlocking(Dispatchers.IO) {
             val wrapped = "MODDIR=\"$modDir\"; MODPATH=\"\$MODDIR\"; export MODDIR MODPATH AXERON=true; cd \"\$MODDIR\" 2>/dev/null; $command"
             executeSingleCommandString(wrapped)
         }

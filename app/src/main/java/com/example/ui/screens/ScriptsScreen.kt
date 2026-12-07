@@ -804,124 +804,198 @@ private fun CategoryBadge(category: ScriptCategory, compact: Boolean = false) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.Keep
+private class MizzxWebUiBridge(
+    private val context: android.content.Context,
+    private val webViewProvider: () -> android.webkit.WebView?,
+    private val modDir: String,
+    private val token: String,
+    private val onExecuteCommand: (String, String) -> Pair<Int, String>
+) {
+    @android.webkit.JavascriptInterface
+    fun exec(cmd: String): String {
+        val (_, out) = onExecuteCommand(cmd, modDir)
+        return out
+    }
+
+    @android.webkit.JavascriptInterface
+    fun exec(cmd: String, optionsJson: String?): String {
+        val (_, out) = onExecuteCommand(cmd, modDir)
+        return out
+    }
+
+    @android.webkit.JavascriptInterface
+    fun exec(cmd: String, optionsJson: String?, callbackName: String?) {
+        Thread {
+            val (code, out) = onExecuteCommand(cmd, modDir)
+            if (!callbackName.isNullOrBlank()) {
+                val qOut = org.json.JSONObject.quote(out)
+                val js = "javascript:if(typeof window['$callbackName']==='function'){window['$callbackName']($code,$qOut,'');}"
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    webViewProvider()?.evaluateJavascript(js, null)
+                }
+            }
+        }.start()
+    }
+
+    @android.webkit.JavascriptInterface
+    fun execSync(cmd: String): String {
+        val (code, out) = onExecuteCommand(cmd, modDir)
+        val escaped = org.json.JSONObject.quote(out)
+        return """{"errno":$code,"stdout":$escaped,"stderr":""}"""
+    }
+
+    @android.webkit.JavascriptInterface
+    fun spawn(command: String, argsJson: String?, optionsJson: String?, callbackName: String?) {
+        val fullCmd = buildString {
+            append(command)
+            if (!argsJson.isNullOrBlank()) {
+                runCatching {
+                    val arr = org.json.JSONArray(argsJson)
+                    for (i in 0 until arr.length()) {
+                        append(" '").append(arr.getString(i).replace("'", "'\\''")).append("'")
+                    }
+                }
+            }
+        }
+        exec(fullCmd, optionsJson, callbackName)
+    }
+
+    @android.webkit.JavascriptInterface
+    fun getToken(): String = token
+
+    @android.webkit.JavascriptInterface
+    fun toast(msg: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun fullScreen(enable: Boolean) {
+        // No-op: WebUI sudah berjalan layar penuh
+    }
+
+    @android.webkit.JavascriptInterface
+    fun moduleInfo(): String {
+        val id = modDir.substringAfterLast('/')
+        return """{"id":${org.json.JSONObject.quote(id)},"moduleDir":${org.json.JSONObject.quote(modDir)}}"""
+    }
+}
+
 @Composable
 private fun PluginWebUiSheet(
     session: com.example.ui.ShellBridgeViewModel.PluginWebUiSession,
     onExecuteCommand: (String, String) -> Pair<Int, String>,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxSize()
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp)
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = session.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "WebUI • ${session.modDir}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+            Column(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = session.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "WebUI • ${session.modDir}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text("Tutup")
+                        }
+                    }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Tutup")
-                }
-            }
 
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { ctx ->
-                    android.webkit.WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.allowFileAccess = true
-                        settings.allowContentAccess = true
-                        @Suppress("DEPRECATION")
-                        settings.allowFileAccessFromFileURLs = true
-                        @Suppress("DEPRECATION")
-                        settings.allowUniversalAccessFromFileURLs = true
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        var webViewRef: android.webkit.WebView? = null
+                        android.webkit.WebView(ctx).apply {
+                            webViewRef = this
+                            isVerticalScrollBarEnabled = true
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
-                        val jsBridge = object {
-                            @android.webkit.JavascriptInterface
-                            fun exec(cmd: String): String {
-                                val (_, out) = onExecuteCommand(cmd, session.modDir)
-                                return out
-                            }
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = true
+                            settings.allowContentAccess = true
+                            @Suppress("DEPRECATION")
+                            settings.allowFileAccessFromFileURLs = true
+                            @Suppress("DEPRECATION")
+                            settings.allowUniversalAccessFromFileURLs = true
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
 
-                            @android.webkit.JavascriptInterface
-                            fun execSync(cmd: String): String {
-                                val (code, out) = onExecuteCommand(cmd, session.modDir)
-                                val escaped = org.json.JSONObject.quote(out)
-                                return """{"errno":$code,"stdout":$escaped,"stderr":""}"""
-                            }
+                            val bridge = MizzxWebUiBridge(
+                                context = ctx,
+                                webViewProvider = { webViewRef },
+                                modDir = session.modDir,
+                                token = session.bridgeToken,
+                                onExecuteCommand = onExecuteCommand
+                            )
 
-                            @android.webkit.JavascriptInterface
-                            fun getToken(): String = session.bridgeToken
+                            addJavascriptInterface(bridge, "axeron")
+                            addJavascriptInterface(bridge, "ksu")
+                            addJavascriptInterface(bridge, "AxBridge")
 
-                            @android.webkit.JavascriptInterface
-                            fun toast(msg: String) {
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    view?.evaluateJavascript(
+                                        """
+                                        (function() {
+                                          if (window.axeron && !window.axeron.run) {
+                                            window.axeron.run = function(cmd) {
+                                              return Promise.resolve(JSON.parse(window.axeron.execSync(cmd)));
+                                            };
+                                          }
+                                        })();
+                                        """.trimIndent(),
+                                        null
+                                    )
                                 }
                             }
-                        }
 
-                        // Daftarkan interface standar WebUI AxManager (axeron) dan KernelSU (ksu)
-                        addJavascriptInterface(jsBridge, "axeron")
-                        addJavascriptInterface(jsBridge, "ksu")
-                        addJavascriptInterface(jsBridge, "AxBridge")
-
-                        webViewClient = object : android.webkit.WebViewClient() {
-                            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                // Polyfill kompatibilitas promise exec() untuk plugin modern AxManager/KSU
-                                view?.evaluateJavascript(
-                                    """
-                                    (function() {
-                                      if (window.axeron && !window.axeron.run) {
-                                        window.axeron.run = function(cmd) {
-                                          return Promise.resolve(JSON.parse(window.axeron.execSync(cmd)));
-                                        };
-                                      }
-                                      if (window.ksu && !window.ksu.exec) {
-                                        window.ksu.exec = window.axeron.exec;
-                                      }
-                                    })();
-                                    """.trimIndent(),
-                                    null
-                                )
+                            val urlWithToken = if (session.bridgeToken.isNotEmpty()) {
+                                "${android.net.Uri.fromFile(session.indexFile)}?token=${session.bridgeToken}"
+                            } else {
+                                android.net.Uri.fromFile(session.indexFile).toString()
                             }
+                            loadUrl(urlWithToken)
                         }
-
-                        val urlWithToken = if (session.bridgeToken.isNotEmpty()) {
-                            "${android.net.Uri.fromFile(session.indexFile)}?token=${session.bridgeToken}"
-                        } else {
-                            android.net.Uri.fromFile(session.indexFile).toString()
-                        }
-                        loadUrl(urlWithToken)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
         }
     }
 }
