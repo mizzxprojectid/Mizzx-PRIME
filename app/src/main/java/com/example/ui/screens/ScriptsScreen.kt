@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -39,7 +38,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,8 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +58,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.LoadedShellCandidate
@@ -95,7 +93,7 @@ fun ScriptsScreen(
     var editingScript by remember { mutableStateOf<ShellScriptEntity?>(null) }
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
 
-    val openShellFilesLauncher = rememberLauncherForActivityResult(
+    val openZipPackagesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
@@ -151,14 +149,10 @@ fun ScriptsScreen(
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
                             onClick = {
-                                openShellFilesLauncher.launch(
+                                openZipPackagesLauncher.launch(
                                     arrayOf(
                                         "application/zip",
-                                        "application/x-zip-compressed",
-                                        "text/x-shellscript",
-                                        "application/x-sh",
-                                        "text/plain",
-                                        "*/*"
+                                        "application/x-zip-compressed"
                                     )
                                 )
                             },
@@ -419,7 +413,7 @@ private fun ScriptCard(
                         onClick = onEdit,
                         modifier = Modifier.testTag("edit_script_${script.id}")
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit skrip")
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit module")
                     }
                     IconButton(
                         onClick = onDelete,
@@ -427,7 +421,7 @@ private fun ScriptCard(
                     ) {
                         Icon(
                             Icons.Filled.DeleteOutline,
-                            contentDescription = "Hapus skrip",
+                            contentDescription = "Hapus module",
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -457,12 +451,12 @@ private fun ScriptEditorSheet(
     onSave: (String, String, String, ScriptCategory, String, Boolean) -> Unit
 ) {
     var name by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.name ?: "") }
-    var fileName by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.fileName ?: "my_script.sh") }
+    var fileName by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.fileName ?: "module_vvip.sh") }
     var description by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.description ?: "") }
     var category by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.category ?: ScriptCategory.VVIP) }
     var content by rememberSaveable(initialScript?.id) {
         mutableStateOf(
-            initialScript?.content ?: "#!/system/bin/sh\necho \"Menjalankan perintah shell...\"\n"
+            initialScript?.content ?: "#!/system/bin/sh\necho \"Menjalankan module...\"\n"
         )
     }
     var autoRun by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.autoRunOnConnect ?: false) }
@@ -477,15 +471,15 @@ private fun ScriptEditorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (initialScript == null) "Buat Skrip Shell Baru" else "Edit Skrip Shell",
+                text = if (initialScript == null) "Tambah Module / Plugin Baru" else "Edit Module / Plugin",
                 style = MaterialTheme.typography.titleLarge
             )
 
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Nama Skrip") },
-                placeholder = { Text("Contoh: Optimasi Sistem & Cache") },
+                label = { Text("Nama Module / Plugin") },
+                placeholder = { Text("Contoh: Mizzx VVIP Performance") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -495,7 +489,7 @@ private fun ScriptEditorSheet(
             OutlinedTextField(
                 value = fileName,
                 onValueChange = { fileName = it },
-                label = { Text("Nama File (.sh)") },
+                label = { Text("Nama File Eksekusi") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -510,7 +504,7 @@ private fun ScriptEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text("Kategori", style = MaterialTheme.typography.labelLarge)
+            Text("Tipe Paket", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN)) { cat ->
                     FilterChip(
@@ -524,7 +518,7 @@ private fun ScriptEditorSheet(
             OutlinedTextField(
                 value = content,
                 onValueChange = { content = it },
-                label = { Text("Isi Skrip Shell") },
+                label = { Text("Isi Konfigurasi Eksekusi") },
                 textStyle = TextStyle(
                     fontFamily = MonoFontFamily,
                     fontSize = 13.sp,
@@ -545,7 +539,7 @@ private fun ScriptEditorSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Auto-Run saat Wireless ADB Terhubung", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Jalankan otomatis segera setelah sesi debugging aktif",
+                        "Jalankan module/plugin otomatis saat sesi ADB aktif",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -570,7 +564,7 @@ private fun ScriptEditorSheet(
                         .minimumInteractiveComponentSize()
                         .testTag("save_script_button")
                 ) {
-                    Text("Simpan Skrip")
+                    Text("Simpan Module")
                 }
             }
         }
@@ -612,8 +606,8 @@ private fun LoadShellPreviewSheet(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "${loadResult.candidates.size} file ditemukan" +
-                            if (loadResult.skippedCount > 0) " • ${loadResult.skippedCount} file non-sh dilewati" else "",
+                        text = "${loadResult.candidates.size} module/plugin ditemukan" +
+                            if (loadResult.skippedCount > 0) " • ${loadResult.skippedCount} file pendukung dilewati" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -651,7 +645,7 @@ private fun LoadShellPreviewSheet(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "Otomatis jalankan skrip yang dimuat saat ADB aktif",
+                        text = "Otomatis jalankan module/plugin yang dipasang saat ADB aktif",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -681,7 +675,7 @@ private fun LoadShellPreviewSheet(
                         .minimumInteractiveComponentSize()
                         .testTag("confirm_load_shell_button")
                 ) {
-                    Text("Muat ($selectedCount)")
+                    Text("Pasang ($selectedCount)")
                 }
                 Button(
                     enabled = selectedCount > 0 && canRunNow,
@@ -693,7 +687,7 @@ private fun LoadShellPreviewSheet(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Muat & Run")
+                    Text("Pasang & Run")
                 }
             }
         }
@@ -748,7 +742,7 @@ private fun LoadedCandidateRow(
 
 private val VvipGold = Color(0xFFFFC857)
 
-/** Label kategori skrip. VVIP tampil emas supaya mudah dibedakan. */
+/** Label kategori module. VVIP tampil emas supaya mudah dibedakan. */
 @Composable
 private fun CategoryBadge(category: ScriptCategory, compact: Boolean = false) {
     val isVvip = category == ScriptCategory.VVIP

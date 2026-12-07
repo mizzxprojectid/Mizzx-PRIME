@@ -1,13 +1,13 @@
 package com.example.ui.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -74,8 +74,8 @@ enum class TopLevelDestination(
     SCRIPTS(
         route = ScriptsRoute,
         label = "Module",
-        selectedIcon = Icons.Filled.Code,
-        unselectedIcon = Icons.Outlined.Code,
+        selectedIcon = Icons.Filled.Extension,
+        unselectedIcon = Icons.Outlined.Extension,
         testTag = "nav_scripts"
     ),
     HISTORY(
