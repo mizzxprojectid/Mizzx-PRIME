@@ -1608,8 +1608,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Memindai plugin yang terpasang di direktori AxManager (/data/local/tmp/AxManager & /data/local/tmp/axeron)
-     * lewat Shizuku / ADB, lalu menampilkannya di dialog pratinjau untuk dipasang atau diperbarui.
+     * Memindai plugin yang terpasang di direktori shell AxManager
+     * (/data/user_de/0/com.android.shell/axeron/plugins) lewat Shizuku / ADB,
+     * lalu menampilkannya di dialog pratinjau untuk dipasang atau diperbarui.
      */
     fun importAxManagerPlugins() {
         viewModelScope.launch {
@@ -1625,20 +1626,23 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             val cmd = """
-                find /data/local/tmp/AxManager /data/local/tmp/axeron -maxdepth 3 -name "module.prop" 2>/dev/null | while IFS= read -r prop; do
-                    dir="${'$'}(dirname "${'$'}prop")"
-                    state="on"
-                    [ -f "${'$'}dir/disable" ] && state="off"
-                    echo "@@PLUGIN|${'$'}dir|${'$'}state"
-                    cat "${'$'}prop"
-                    echo ""
-                    echo "@@END"
+                for base in /data/user_de/0/com.android.shell/axeron/plugins /data/user_de/0/com.android.shell/AxManager/plugins /data/local/tmp/AxManager /data/local/tmp/axeron; do
+                    [ -d "${'$'}base" ] || continue
+                    find "${'$'}base" -maxdepth 2 -name "module.prop" 2>/dev/null | while IFS= read -r prop; do
+                        dir="${'$'}(dirname "${'$'}prop")"
+                        state="on"
+                        [ -f "${'$'}dir/disable" ] && state="off"
+                        echo "@@PLUGIN|${'$'}dir|${'$'}state"
+                        cat "${'$'}prop"
+                        echo ""
+                        echo "@@END"
+                    done
                 done
             """.trimIndent()
 
             val (_, out) = executeSingleCommandString(cmd)
             if (!out.contains("@@PLUGIN|")) {
-                _snackbarEvents.tryEmit("Tidak ditemukan plugin terpasang di AxManager (/data/local/tmp/AxManager).")
+                _snackbarEvents.tryEmit("Tidak ditemukan plugin terpasang di AxManager.")
                 return@launch
             }
 
