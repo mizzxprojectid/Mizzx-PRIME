@@ -116,6 +116,10 @@ class OverlayService : Service() {
     private var outputScroll: ScrollView? = null
     private var input: EditText? = null
     private var toggleBtn: TextView? = null
+    private var aimChip: TextView? = null
+    private var dndChip: TextView? = null
+    private var saverChip: TextView? = null
+    private var saverActive: Boolean = false
 
     private var shell: OverlayShell? = null
     private var fpsMonitor: FpsMonitor? = null
@@ -188,16 +192,28 @@ class OverlayService : Service() {
 
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("gs", "GAME PRIME", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel("gs", "GAME PRIME", NotificationManager.IMPORTANCE_LOW))
+        }
         val stop = PendingIntent.getService(
             this, 0, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
-        val n = Notification.Builder(this, "gs")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("GAME PRIME • Edge Sidebar Aktif")
-            .setContentText("Geser bilah tepi di pinggir layar untuk membuka Game Sidebar")
-            .addAction(Notification.Action.Builder(null, "Berhenti", stop).build())
-            .build()
+        val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "gs")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("GAME PRIME • Edge Sidebar Aktif")
+                .setContentText("Geser bilah tepi di pinggir layar untuk membuka Game Sidebar")
+                .addAction(Notification.Action.Builder(null, "Berhenti", stop).build())
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("GAME PRIME • Edge Sidebar Aktif")
+                .setContentText("Geser bilah tepi di pinggir layar untuk membuka Game Sidebar")
+                .addAction(android.R.drawable.ic_media_play, "Berhenti", stop)
+                .build()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -396,13 +412,19 @@ class OverlayService : Service() {
         bodyCol.addView(sectionLabel("KONTROL CEPAT"))
 
         val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val aimBtn = chip("Aim") { quickToggleCrosshair() }
+        val dndBtn = chip("DND") { quickToggleDnd() }
+        aimChip = aimBtn
+        dndChip = dndBtn
         row1.addView(chip("RAM") { quickCleanRam() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(chip("Aim") { quickToggleCrosshair() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        row1.addView(chip("DND") { quickToggleDnd() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        row1.addView(aimBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        row1.addView(dndBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         bodyCol.addView(row1)
 
         val row2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(chip("Hemat") { quickSaverProfile() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val saverBtn = chip("Hemat") { quickSaverProfile() }
+        saverChip = saverBtn
+        row2.addView(saverBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row2.addView(chip("Shot") { quickScreenshot() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         row2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         bodyCol.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
@@ -916,8 +938,30 @@ class OverlayService : Service() {
             text = secondaryItems.joinToString(" • ")
         }
 
+        updateToggleChipStates()
         val bgAlpha = (config.opacityPercent * 255 / 100).coerceIn(130, 245)
         root?.background?.alpha = bgAlpha
+    }
+
+    private fun updateToggleChipStates() {
+        val aimOn = PrimeStore.loadCrosshairConfig(this).enabled
+        val nm = getSystemService(NotificationManager::class.java)
+        val dndOn = nm != null && nm.isNotificationPolicyAccessGranted &&
+            nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+
+        fun styleToggle(view: TextView?, active: Boolean, activeColor: Int) {
+            view ?: return
+            view.setTextColor(if (active) Color.rgb(10, 14, 20) else Color.WHITE)
+            view.background = roundedBg(
+                if (active) activeColor else CHIP_BG,
+                8,
+                if (active) activeColor else Color.argb(85, 148, 163, 184)
+            )
+        }
+
+        styleToggle(aimChip, aimOn, GREEN)
+        styleToggle(dndChip, dndOn, CYAN)
+        styleToggle(saverChip, saverActive, GOLD)
     }
 
     // ---------- Tombol cepat ----------
@@ -963,6 +1007,7 @@ class OverlayService : Service() {
             if (active) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY
         )
         appendOutput(if (active) "Jangan Ganggu dimatikan.\n" else "Jangan Ganggu aktif.\n")
+        updateToggleChipStates()
     }
 
     private fun quickSaverProfile() {
@@ -975,8 +1020,12 @@ class OverlayService : Service() {
             appendOutput("Profil Hemat butuh Shizuku aktif.\n")
             return
         }
-        appendOutput("▶ Menerapkan profil Hemat Daya…\n")
-        val script = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BATTERY_SAVER, true, null, true)
+        val nextState = !saverActive
+        saverActive = nextState
+        updateToggleChipStates()
+        val targetProfile = if (nextState) GamePerformanceProfile.BATTERY_SAVER else GamePerformanceProfile.BALANCED
+        appendOutput(if (nextState) "▶ Menerapkan profil Hemat Daya…\n" else "▶ Kembali ke profil Seimbang…\n")
+        val script = GameSpaceManager.buildTuningScript(targetProfile, true, null, true)
         runJob = scope.launch {
             try {
                 collectToOutput(sh.runScript(script))
@@ -1145,6 +1194,7 @@ class OverlayService : Service() {
         } else {
             appendOutput("Crosshair mati.\n")
         }
+        updateToggleChipStates()
     }
 
     private fun applyLiveDpi(targetWidthDp: Int?) {
