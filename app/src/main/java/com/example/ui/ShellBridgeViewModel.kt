@@ -87,6 +87,8 @@ data class TerminalLine(
     }
 }
 
+private const val AX_PLUGIN_DIR = "/data/user/0/frb.axeron.manager/plugins"
+
 private class BoundedOutputCapture {
     private val content = StringBuilder()
     private var truncated = false
@@ -111,7 +113,6 @@ private class BoundedOutputCapture {
     }
 
     private companion object {
-        const val AX_PLUGIN_DIR = "/data/user/0/frb.axeron.manager/plugins"
         const val MAX_CHARS = 256 * 1024
     }
 }
