@@ -5,7 +5,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,11 +16,14 @@ import com.example.adb.AdbPairingClient
 import com.example.adb.DiscoveredAdbService
 import com.example.adb.PairingNotificationHelper
 import com.example.adb.ShellStreamEvent
+import com.example.data.BenchmarkResultEntity
 import com.example.data.ExecutionBackend
 import com.example.data.ExecutionLogEntity
-import com.example.data.LoadedShellCandidate
 import com.example.data.GameGraphicsSettings
 import com.example.data.GamePerformanceProfile
+import com.example.data.LoadedShellCandidate
+import com.example.data.OptimizerBackupEntity
+import com.example.data.OptimizerLogEntity
 import com.example.data.PreferencesManager
 import com.example.data.ScriptCategory
 import com.example.data.ShellBridgeDatabase
@@ -30,25 +32,6 @@ import com.example.data.ShellLoadResult
 import com.example.data.ShellPackageLoader
 import com.example.data.ShellScriptEntity
 import com.example.data.WirelessPreferences
-import com.example.gamespace.GameHardwareTelemetry
-import com.example.gamespace.GameSpaceManager
-import com.example.gamespace.GameTurboService
-import com.example.gamespace.InstalledGameApp
-import com.example.overlay.FpsMetrics
-import com.example.overlay.FpsMonitor
-import com.example.overlay.FpsOverlayService
-import com.example.overlay.FpsSourceMode
-import com.example.shizuku.ShizukuManager
-import com.example.shizuku.ShizukuStatus
-import com.example.optimizer.engine.GameOptimizerEngine
-import com.example.optimizer.model.OptimizationRunSummary
-import com.example.optimizer.model.OptimizerModule
-import com.example.optimizer.model.OptimizerPreset
-import com.example.optimizer.model.TweakItem
-import com.example.optimizer.registry.GameOptimizerRegistry
-import com.example.data.OptimizerBackupEntity
-import com.example.data.OptimizerLogEntity
-import com.example.data.BenchmarkResultEntity
 import com.example.ffsensi.engine.FreeFireDetector
 import com.example.ffsensi.engine.FreeFireSensiEngine
 import com.example.ffsensi.model.FreeFireApp
@@ -56,10 +39,21 @@ import com.example.ffsensi.model.FreeFirePackages
 import com.example.ffsensi.model.FreeFireThermalStatus
 import com.example.ffsensi.model.SensiProfilePreset
 import com.example.ffsensi.model.SensitivityRecommendation
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.first
-import kotlin.math.roundToInt
-import kotlinx.coroutines.isActive
+import com.example.gamespace.GameHardwareTelemetry
+import com.example.gamespace.GameSpaceManager
+import com.example.gamespace.GameTurboService
+import com.example.gamespace.InstalledGameApp
+import com.example.optimizer.engine.GameOptimizerEngine
+import com.example.optimizer.model.OptimizationRunSummary
+import com.example.optimizer.model.OptimizerModule
+import com.example.optimizer.model.OptimizerPreset
+import com.example.optimizer.model.TweakItem
+import com.example.overlay.FpsMetrics
+import com.example.overlay.FpsMonitor
+import com.example.overlay.FpsOverlayService
+import com.example.overlay.FpsSourceMode
+import com.example.shizuku.ShizukuManager
+import com.example.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,12 +65,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 data class TerminalLine(
     val id: Long,
@@ -115,14 +110,6 @@ private class BoundedOutputCapture {
     }
 }
 
-private val AX_PLUGIN_DIRS = listOf(
-    "/sdcard/Android/media/frb.axeron.manager/plugins",
-    "/sdcard/AxManager/plugins",
-    "/sdcard/Download/AxManager",
-    "/data/local/tmp/axeron/plugins",
-    "/data/user/0/frb.axeron.manager/plugins",
-    "/data/user_de/0/frb.axeron.manager/plugins"
-)
 private const val MAX_CHARS = 256 * 1024
 
 sealed class PairingUiState {
@@ -363,8 +350,6 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
-        // Shizuku owns the standard Wireless debugging startup flow.
-
         viewModelScope.launch {
             PairingNotificationHelper.pairingFeedback.collect { (success, message) ->
                 _pairingState.value = if (success) {
@@ -383,7 +368,6 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
-        // Auto-connect mDNS _adb-tls-connect._tcp if enabled and disconnected
         viewModelScope.launch {
             discoveredServices.collect { services ->
                 val pairingSvc = services.firstOrNull {
@@ -395,7 +379,6 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     lastLoggedPairingPort = pairingSvc.port
                     logWireless("Layanan pairing terdeteksi di ${pairingSvc.host}:${pairingSvc.port}")
                     if (pairingNotificationArmed) {
-                        // Perbarui notifikasi supaya port otomatis terisi, user cukup ketik 6 digit kode.
                         PairingNotificationHelper.showPairingPromptNotification(
                             getApplication<Application>(),
                             pairingSvc.host,
@@ -411,13 +394,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     lastLoggedConnectEndpoint = connectKey
                     if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
                 }
-
-                // Auto-connect ke port mDNS dimatikan agar tidak mencoba port lama yang sudah mati;
-                // koneksi dilakukan saat user menekan Hubungkan manual atau setelah pairing selesai.
             }
         }
-
-        // Shizuku startup and permission are controlled through the official companion app.
     }
 
     fun restartDiscovery() {
@@ -1044,7 +1022,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         executionJob = viewModelScope.launch {
             val autoScripts = repository.getAutoRunScripts()
             if (autoScripts.isEmpty()) {
-                _snackbarEvents.tryEmit("Tidak ada skrip yang ditandai Auto-Run.")
+                _snackbarEvents.tryEmit("Tidak ada module yang ditandai Auto-Run.")
                 return@launch
             }
             runAutoRunQueueInternal(autoScripts, isAuto = false)
@@ -1053,13 +1031,13 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     private suspend fun runAutoRunQueueInternal(queue: List<ShellScriptEntity>, isAuto: Boolean) {
         appendTerminalLine(
-            "=== Menjalankan ${queue.size} skrip otomatis (${if (isAuto) "Auto-Connect" else "Manual Queue"}) ===",
+            "=== Menjalankan ${queue.size} module otomatis (${if (isAuto) "Auto-Connect" else "Manual Queue"}) ===",
             TerminalLine.Kind.INFO
         )
         for (script in queue) {
             executeSingleScriptInternal(script, isAuto)
         }
-        appendTerminalLine("=== Antrean skrip otomatis selesai ===", TerminalLine.Kind.INFO)
+        appendTerminalLine("=== Antrean module otomatis selesai ===", TerminalLine.Kind.INFO)
     }
 
     private suspend fun executeSingleScriptInternal(script: ShellScriptEntity, isAuto: Boolean) {
@@ -1447,7 +1425,6 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
                         _snackbarEvents.tryEmit("Profil FF Sensi ${s.preset.label} terpasang! Membuka game...")
 
-                        // Directly auto-launch Free Fire / Free Fire Max game
                         val launchIntent = FreeFireDetector.getLaunchIntent(context, targetPkg)
                         if (launchIntent != null) {
                             runCatching { context.startActivity(launchIntent) }
@@ -1631,33 +1608,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Jalankan perintah lewat libaxsh.so milik AxManager (jika diizinkan SELinux/Android).
-     */
-    private suspend fun runViaAxsh(command: String): Pair<Int, String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val libDir = getApplication<Application>().packageManager
-                .getApplicationInfo("frb.axeron.manager", 0).nativeLibraryDir
-            val axsh = File(libDir, "libaxsh.so")
-            if (!axsh.exists()) return@runCatching -1 to "libaxsh.so tidak ditemukan di AxManager."
-            val proc = ProcessBuilder(axsh.path, "-c", command).redirectErrorStream(true).start()
-            val out = StringBuilder()
-            val reader = thread { proc.inputStream.bufferedReader().forEachLine { out.appendLine(it) } }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!proc.waitFor(30, TimeUnit.SECONDS)) {
-                    proc.destroyForcibly()
-                    return@runCatching -2 to "Waktu habis menunggu AxManager."
-                }
-            } else {
-                proc.waitFor()
-            }
-            reader.join(2000)
-            proc.exitValue() to out.toString()
-        }.getOrElse { -1 to (it.message ?: "AxManager tidak bisa dieksekusi langsung.") }
-    }
-
-    /**
-     * Ambil daftar plugin yang sudah terpasang di AxManager (frb.axeron.manager),
-     * atau arahkan ke pemasangan file .zip jika direktori privat dibatasi SELinux non-root.
+     * Memindai plugin yang terpasang di direktori AxManager (/data/local/tmp/AxManager & /data/local/tmp/axeron)
+     * lewat Shizuku / ADB, lalu menampilkannya di dialog pratinjau untuk dipasang atau diperbarui.
      */
     fun importAxManagerPlugins() {
         viewModelScope.launch {
@@ -1665,106 +1617,125 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 _snackbarEvents.tryEmit("Perintah lain sedang berjalan. Tunggu hingga selesai.")
                 return@launch
             }
-            val bases = AX_PLUGIN_DIRS.joinToString(" ")
-            val cmd = "for b in $bases; do [ -d \"\$b\" ] || continue; for d in \"\$b\"/*/; do " +
-                "[ -f \"\${d}module.prop\" ] || continue; " +
-                "echo \"@@PLUGIN|\${d%/}|\$([ -f \"\${d}disable\" ] && echo off || echo on)|\$([ -f \"\${d}action.sh\" ] && echo action || echo none)\"; " +
-                "cat \"\${d}module.prop\"; echo; echo @@END; done; done"
 
-            val (axCode, axOut) = runViaAxsh(cmd)
-            var out = axOut
-
-            if (!out.contains("@@PLUGIN|")) {
-                if (out.contains("permission required", ignoreCase = true)) {
-                    _snackbarEvents.tryEmit("AxManager belum mengizinkan GAME PRIME. Buka AxManager, izinkan aplikasi ini, lalu coba lagi.")
-                    return@launch
-                }
-                val (idCode, idOut) = executeSingleCommandString("id -u")
-                if (idCode != 0 || idOut.isBlank()) {
-                    _snackbarEvents.tryEmit("Shizuku / Wireless ADB belum aktif. Aktifkan di tab Home terlebih dahulu.")
-                    return@launch
-                }
-                out = executeSingleCommandString(cmd).second
-            }
-
-            if (!out.contains("@@PLUGIN|")) {
-                appendTerminalLine("=== Info Impor Plugin AxManager ===", TerminalLine.Kind.INFO)
-                if (axCode != 0 && axOut.isNotBlank()) {
-                    appendTerminalLine("AxManager Bridge: ${axOut.trim()}", TerminalLine.Kind.STDERR)
-                }
-                appendTerminalLine(
-                    "Direktori internal /data/user/0/frb.axeron.manager/plugins dikunci oleh sandbox Android (non-root).",
-                    TerminalLine.Kind.INFO
-                )
-                appendTerminalLine(
-                    "Solusi: Tekan tombol 'Pasang' di kanan atas lalu pilih file .zip plugin AxManager dari penyimpanan.",
-                    TerminalLine.Kind.INFO
-                )
-                _snackbarEvents.tryEmit("Folder privat AxManager terkunci (non-root). Tekan 'Pasang' untuk memilih file .zip plugin.")
+            val (idCode, idOut) = executeSingleCommandString("id -u")
+            if (idCode != 0 || idOut.isBlank()) {
+                _snackbarEvents.tryEmit("Shizuku / Wireless ADB belum aktif. Aktifkan di tab Home terlebih dahulu.")
                 return@launch
             }
 
-            val installedNames = scripts.value
-                .filter { it.category == ScriptCategory.PLUGIN }
-                .map { it.fileName }
-                .toSet()
+            val cmd = """
+                find /data/local/tmp/AxManager /data/local/tmp/axeron -maxdepth 3 -name "module.prop" 2>/dev/null | while IFS= read -r prop; do
+                    dir="${'$'}(dirname "${'$'}prop")"
+                    state="on"
+                    [ -f "${'$'}dir/disable" ] && state="off"
+                    echo "@@PLUGIN|${'$'}dir|${'$'}state"
+                    cat "${'$'}prop"
+                    echo ""
+                    echo "@@END"
+                done
+            """.trimIndent()
+
+            val (_, out) = executeSingleCommandString(cmd)
+            if (!out.contains("@@PLUGIN|")) {
+                _snackbarEvents.tryEmit("Tidak ditemukan plugin terpasang di AxManager (/data/local/tmp/AxManager).")
+                return@launch
+            }
+
+            val installedMap = scripts.value
+                .filter { it.category == ScriptCategory.PLUGIN || it.category == ScriptCategory.VVIP }
+                .associateBy { it.fileName }
+
             val candidates = mutableListOf<LoadedShellCandidate>()
             var skipped = 0
+
             for (chunk in out.split("@@END")) {
                 val lines = chunk.lines()
                 val headerIdx = lines.indexOfFirst { it.startsWith("@@PLUGIN|") }
                 if (headerIdx < 0) continue
+
                 val header = lines[headerIdx].split("|")
-                val dir = header.getOrNull(1).orEmpty()
-                val enabled = header.getOrNull(2) != "off"
+                val dir = header.getOrNull(1).orEmpty().trim()
+                val enabled = header.getOrNull(2)?.trim() != "off"
+
                 val props = lines.drop(headerIdx + 1)
                     .mapNotNull { line ->
                         val i = line.indexOf('=')
                         if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
                     }.toMap()
-                val id = props["id"].orEmpty()
-                if (dir.isEmpty() || id.isEmpty() || props["axeronPlugin"]?.toIntOrNull() == null) {
+
+                val rawId = props["id"].orEmpty().trim()
+                if (dir.isEmpty() || rawId.isEmpty()) {
                     skipped++
                     continue
                 }
-                val fileName = id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".sh"
-                if (fileName in installedNames) {
-                    skipped++
-                    continue
-                }
+
+                val safeId = rawId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val fileName = "$safeId.sh"
+                val isUpdate = installedMap.containsKey(fileName)
+
                 fun clean(v: String?) = v.orEmpty().replace(Regex("[^A-Za-z0-9 ._()+-]"), "")
-                val title = clean(props["name"]).ifEmpty { id }
-                val shown = if (enabled) title else "$title (nonaktif)"
+                val title = clean(props["name"]).ifEmpty { rawId }
+                val version = clean(props["version"])
+                val author = clean(props["author"])
+                val statusTag = buildString {
+                    if (version.isNotEmpty()) append(" v$version")
+                    if (!enabled) append(" (nonaktif)")
+                    if (isUpdate) append(" • Perbarui")
+                }
+
+                val category = if (props.toString().lowercase().contains("vvip") || title.lowercase().contains("vvip")) {
+                    ScriptCategory.VVIP
+                } else {
+                    ScriptCategory.PLUGIN
+                }
+
                 val content = buildString {
                     appendLine("#!/system/bin/sh")
-                    appendLine("# Plugin AxManager: $title v${clean(props["version"])} oleh ${clean(props["author"])}")
+                    appendLine("# Plugin AxManager: $title v$version oleh $author")
+                    appendLine("MODID=\"$safeId\"")
                     appendLine("MODDIR=\"$dir\"")
-                    appendLine("export AXERON=true MODDIR")
-                    appendLine("if [ -f \"\$MODDIR/action.sh\" ]; then")
-                    appendLine("  sh \"\$MODDIR/action.sh\"")
-                    appendLine("else")
-                    appendLine("  echo \"Plugin $title tidak punya action.sh (berjalan lewat AxManager).\"")
+                    appendLine("MODPATH=\"\$MODDIR\"")
+                    appendLine("export AXERON=true MODDIR MODPATH")
+                    appendLine("ui_print() { echo \"\$@\"; }")
+                    appendLine("cd \"\$MODDIR\" || exit 1")
+                    appendLine("RAN=0")
+                    appendLine("for entry in action.sh service.sh post-fs-data.sh; do")
+                    appendLine("  if [ -f \"\$MODDIR/\$entry\" ]; then")
+                    appendLine("    echo \"[Mizzx] Menjalankan \$entry...\"")
+                    appendLine("    sh \"\$MODDIR/\$entry\"")
+                    appendLine("    RAN=1")
+                    appendLine("  fi")
+                    appendLine("done")
+                    appendLine("if [ \"\$RAN\" -eq 0 ]; then")
+                    appendLine("  for alt in \"\$MODDIR\"/*.sh \"\$MODDIR\"/scripts/*.sh; do")
+                    appendLine("    [ -f \"\$alt\" ] || continue")
+                    appendLine("    case \"\$(basename \"\$alt\")\" in customize.sh|uninstall.sh) continue ;; esac")
+                    appendLine("    echo \"[Mizzx] Menjalankan \$(basename \"\$alt\") start...\"")
+                    appendLine("    sh \"\$alt\" start")
+                    appendLine("    RAN=1")
+                    appendLine("    break")
+                    appendLine("  done")
                     appendLine("fi")
                 }
+
                 candidates.add(
                     LoadedShellCandidate(
-                        id = "axm:$id",
-                        name = shown,
+                        id = "axm:$safeId",
+                        name = "$title$statusTag",
                         fileName = fileName,
-                        sourcePath = dir,
+                        sourcePath = "$rawId • $dir",
                         content = content,
-                        category = ScriptCategory.PLUGIN
+                        category = category
                     )
                 )
             }
 
             if (candidates.isEmpty()) {
-                _snackbarEvents.tryEmit(
-                    if (skipped > 0) "Semua plugin AxManager sudah terpasang di daftar."
-                    else "Tidak ada plugin valid yang ditemukan di AxManager."
-                )
+                _snackbarEvents.tryEmit("Tidak ada plugin valid yang ditemukan di AxManager.")
                 return@launch
             }
+
             _pendingShellLoad.value = ShellLoadResult(
                 sourceLabel = "AxManager",
                 isZipArchive = false,

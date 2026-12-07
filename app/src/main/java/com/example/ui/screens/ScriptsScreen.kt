@@ -169,15 +169,7 @@ fun ScriptsScreen(
 
                 item {
                     OutlinedButton(
-                        onClick = {
-                            openZipPackagesLauncher.launch(
-                                arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "*/*"
-                                )
-                            )
-                        },
+                        onClick = onImportAxManager,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -731,14 +723,14 @@ private fun LoadedCandidateRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = candidate.fileName,
+                        text = candidate.name,
                         style = MaterialTheme.typography.titleSmall
                     )
                     Spacer(Modifier.width(8.dp))
                     CategoryBadge(candidate.category, compact = true)
                 }
                 Text(
-                    text = "${candidate.sourcePath} • ${candidate.content.lines().size} baris",
+                    text = candidate.sourcePath,
                     style = TextStyle(fontFamily = MonoFontFamily, fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
