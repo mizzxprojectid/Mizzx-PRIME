@@ -78,7 +78,6 @@ fun SettingsScreen(
     onOpenDeveloperSettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenDndSettings: () -> Unit,
-    onRestoreDefaultScripts: () -> Unit,
     onClearHistory: () -> Unit,
     onClearTerminal: () -> Unit,
     modifier: Modifier = Modifier
@@ -243,16 +242,6 @@ fun SettingsScreen(
 
             item {
                 SettingsGroupCard {
-                    SettingsActionRow(
-                        icon = Icons.Filled.Restore,
-                        title = "Pulihkan Skrip Bawaan",
-                        subtitle = "$scriptsCount skrip .sh tersimpan di pustaka lokal",
-                        onClick = onRestoreDefaultScripts,
-                        testTag = "settings_restore_scripts_button"
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
                     SettingsActionRow(
                         icon = Icons.Filled.DeleteSweep,
                         title = "Bersihkan Riwayat Eksekusi",

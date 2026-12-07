@@ -18,6 +18,7 @@ import com.example.adb.PairingNotificationHelper
 import com.example.adb.ShellStreamEvent
 import com.example.data.ExecutionBackend
 import com.example.data.ExecutionLogEntity
+import com.example.data.LoadedShellCandidate
 import com.example.data.GameGraphicsSettings
 import com.example.data.GamePerformanceProfile
 import com.example.data.PreferencesManager
@@ -72,6 +73,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 data class TerminalLine(
     val id: Long,
@@ -110,6 +114,12 @@ private class BoundedOutputCapture {
     }
 
     private companion object {
+        val AX_PLUGIN_DIRS = listOf(
+            "/data/user/0/frb.axeron.manager/plugins",
+            "/data/user_de/0/frb.axeron.manager/plugins",
+            "/sdcard/Android/data/frb.axeron.manager/files/plugins",
+            "/data/local/tmp/axeron/plugins"
+        )
         const val MAX_CHARS = 256 * 1024
     }
 }
@@ -301,11 +311,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FreeFireThermalStatus())
 
         viewModelScope.launch {
-            repository.seedDefaultScriptsIfEmpty()
-            if (preferencesManager.shouldSeedSystemPerformanceScripts()) {
-                repository.ensureSystemPerformanceScripts()
-                preferencesManager.markSystemPerformanceScriptsSeeded()
-            }
+            repository.purgeNonModuleScripts()
             refreshFreeFireGames(application)
         }
 
@@ -1639,21 +1645,142 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /**
+     * Jalankan perintah lewat libaxsh.so milik AxManager dari proses aplikasi ini,
+     * supaya AxManager mengenali GAME PRIME sebagai pemanggil (izin per aplikasi).
+     */
+    private suspend fun runViaAxsh(command: String): Pair<Int, String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val libDir = getApplication<Application>().packageManager
+                .getApplicationInfo("frb.axeron.manager", 0).nativeLibraryDir
+            val axsh = File(libDir, "libaxsh.so")
+            if (!axsh.exists()) return@runCatching -1 to "libaxsh.so tidak ditemukan di AxManager."
+            val proc = ProcessBuilder(axsh.path, "-c", command).redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = thread { proc.inputStream.bufferedReader().forEachLine { out.appendLine(it) } }
+            if (!proc.waitFor(90, TimeUnit.SECONDS)) {
+                proc.destroyForcibly()
+                return@runCatching -2 to "Waktu habis menunggu AxManager."
+            }
+            reader.join(2000)
+            proc.exitValue() to out.toString()
+        }.getOrElse { -1 to (it.message ?: "AxManager tidak bisa dihubungi.") }
+    }
+
+    /**
+     * Ambil daftar plugin yang sudah terpasang di aplikasi AxManager (frb.axeron.manager)
+     * lewat shell ADB/Shizuku, lalu tampilkan sebagai pratinjau untuk dipasang ke sini.
+     */
+    fun importAxManagerPlugins() {
+        viewModelScope.launch {
+            if (_isExecuting.value) {
+                _snackbarEvents.tryEmit("Perintah lain sedang berjalan. Tunggu hingga selesai.")
+                return@launch
+            }
+            val bases = AX_PLUGIN_DIRS.joinToString(" ")
+            val cmd = "for b in $bases; do [ -d \"\$b\" ] || continue; for d in \"\$b\"/*/; do " +
+                "[ -f \"\${d}module.prop\" ] || continue; " +
+                "echo \"@@PLUGIN|\${d%/}|\$([ -f \"\${d}disable\" ] && echo off || echo on)|\$([ -f \"\${d}action.sh\" ] && echo action || echo none)\"; " +
+                "cat \"\${d}module.prop\"; echo; echo @@END; done; done"
+            _snackbarEvents.tryEmit("Menghubungi AxManager… setujui izin GAME PRIME jika muncul dialog.")
+            var (_, out) = runViaAxsh(cmd)
+            if (!out.contains("@@PLUGIN|")) {
+                if (out.contains("permission required", ignoreCase = true)) {
+                    _snackbarEvents.tryEmit("AxManager belum mengizinkan GAME PRIME. Buka AxManager, izinkan aplikasi ini, lalu coba lagi.")
+                    return@launch
+                }
+                val (idCode, idOut) = executeSingleCommandString("id -u")
+                if (idCode != 0 || idOut.isBlank()) {
+                    _snackbarEvents.tryEmit("AxManager tidak merespons dan ADB/Shizuku belum terhubung. Aktifkan server AxManager, lalu coba lagi.")
+                    return@launch
+                }
+                out = executeSingleCommandString(cmd).second
+            }
+            if (!out.contains("@@PLUGIN|")) {
+                val (_, diag) = executeSingleCommandString(
+                    "for b in $bases; do echo \"== \$b\"; ls -ld \"\$b\" 2>&1 | head -n 2; ls \"\$b\" 2>&1 | head -n 5; done; " +
+                        "echo \"== uid: \$(id)\"; pm path frb.axeron.manager 2>&1 | head -n 1"
+                )
+                appendTerminalLine("=== Diagnosa plugin AxManager ===", TerminalLine.Kind.INFO)
+                diag.lines().filter { it.isNotBlank() }.forEach { appendTerminalLine(it, TerminalLine.Kind.STDERR) }
+                _snackbarEvents.tryEmit("Plugin AxManager tidak terbaca. Lihat alasannya di tab Terminal.")
+                return@launch
+            }
+
+            val installedNames = scripts.value
+                .filter { it.category == ScriptCategory.PLUGIN }
+                .map { it.fileName }
+                .toSet()
+            val candidates = mutableListOf<LoadedShellCandidate>()
+            var skipped = 0
+            for (chunk in out.split("@@END")) {
+                val lines = chunk.lines()
+                val headerIdx = lines.indexOfFirst { it.startsWith("@@PLUGIN|") }
+                if (headerIdx < 0) continue
+                val header = lines[headerIdx].split("|")
+                val dir = header.getOrNull(1).orEmpty()
+                val enabled = header.getOrNull(2) != "off"
+                val props = lines.drop(headerIdx + 1)
+                    .mapNotNull { line ->
+                        val i = line.indexOf('=')
+                        if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+                    }.toMap()
+                val id = props["id"].orEmpty()
+                if (dir.isEmpty() || id.isEmpty() || props["axeronPlugin"]?.toIntOrNull() == null) {
+                    skipped++
+                    continue
+                }
+                val fileName = id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".sh"
+                if (fileName in installedNames) {
+                    skipped++
+                    continue
+                }
+                fun clean(v: String?) = v.orEmpty().replace(Regex("[^A-Za-z0-9 ._()+-]"), "")
+                val title = clean(props["name"]).ifEmpty { id }
+                val shown = if (enabled) title else "$title (nonaktif)"
+                val content = buildString {
+                    appendLine("#!/system/bin/sh")
+                    appendLine("# Plugin AxManager: $title v${clean(props["version"])} oleh ${clean(props["author"])}")
+                    appendLine("MODDIR=\"$dir\"")
+                    appendLine("export AXERON=true MODDIR")
+                    appendLine("if [ -f \"\$MODDIR/action.sh\" ]; then")
+                    appendLine("  sh \"\$MODDIR/action.sh\"")
+                    appendLine("else")
+                    appendLine("  echo \"Plugin $title tidak punya action.sh (berjalan lewat AxManager).\"")
+                    appendLine("fi")
+                }
+                candidates.add(
+                    LoadedShellCandidate(
+                        id = "axm:$id",
+                        name = shown,
+                        fileName = fileName,
+                        sourcePath = dir,
+                        content = content,
+                        category = ScriptCategory.PLUGIN
+                    )
+                )
+            }
+
+            if (candidates.isEmpty()) {
+                _snackbarEvents.tryEmit(
+                    if (skipped > 0) "Semua plugin AxManager sudah ada di daftar."
+                    else "Tidak ada plugin yang valid di AxManager."
+                )
+                return@launch
+            }
+            _pendingShellLoad.value = ShellLoadResult(
+                sourceLabel = "AxManager",
+                isZipArchive = false,
+                candidates = candidates,
+                skippedCount = skipped
+            )
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
             repository.clearLogs()
             _snackbarEvents.tryEmit("Riwayat eksekusi dibersihkan.")
-        }
-    }
-
-    fun restoreDefaultScripts() {
-        viewModelScope.launch {
-            val restored = repository.restoreDefaultScripts()
-            if (restored > 0) {
-                _snackbarEvents.tryEmit("$restored skrip bawaan berhasil dipulihkan.")
-            } else {
-                _snackbarEvents.tryEmit("Semua skrip bawaan sudah tersedia.")
-            }
         }
     }
 

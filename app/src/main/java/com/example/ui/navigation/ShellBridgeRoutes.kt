@@ -73,7 +73,7 @@ enum class TopLevelDestination(
     ),
     SCRIPTS(
         route = ScriptsRoute,
-        label = "Skrip .sh",
+        label = "Module",
         selectedIcon = Icons.Filled.Code,
         unselectedIcon = Icons.Outlined.Code,
         testTag = "nav_scripts"
