@@ -87,6 +87,10 @@ fun ScriptsScreen(
     onConfirmLoadedShell: (Boolean, Boolean) -> Unit,
     onDismissLoadedShell: () -> Unit,
     onImportAxManager: () -> Unit,
+    activeWebUiSession: com.example.ui.ShellBridgeViewModel.PluginWebUiSession? = null,
+    onOpenWebUi: (ShellScriptEntity) -> Unit = {},
+    onDismissWebUi: () -> Unit = {},
+    onExecuteWebUiCommand: (String, String) -> Pair<Int, String> = { _, _ -> -1 to "" },
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<ScriptCategory?>(null) }
@@ -245,12 +249,21 @@ fun ScriptsScreen(
                                 editingScript = script
                                 showEditorSheet = true
                             },
-                            onDelete = { onDeleteScript(script) }
+                            onDelete = { onDeleteScript(script) },
+                            onOpenWebUi = { onOpenWebUi(script) }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (activeWebUiSession != null) {
+        PluginWebUiSheet(
+            session = activeWebUiSession,
+            onExecuteCommand = onExecuteWebUiCommand,
+            onDismiss = onDismissWebUi
+        )
     }
 
     if (pendingShellLoad != null) {
@@ -292,7 +305,8 @@ private fun ScriptCard(
     onRun: () -> Unit,
     onToggleAutoRun: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenWebUi: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -426,16 +440,43 @@ private fun ScriptCard(
                         )
                     }
                     Spacer(Modifier.width(4.dp))
-                    Button(
-                        enabled = !isExecuting,
-                        onClick = onRun,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("run_script_${script.id}")
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isConnected) "Jalankan" else "Uji / Buka")
+                    if (script.category == ScriptCategory.PLUGIN) {
+                        Button(
+                            enabled = !isExecuting,
+                            onClick = onOpenWebUi,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("webui_script_${script.id}")
+                        ) {
+                            Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("WebUI")
+                        }
+                    } else {
+                        OutlinedButton(
+                            enabled = !isExecuting,
+                            onClick = onOpenWebUi,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("webui_script_${script.id}")
+                        ) {
+                            Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("WebUI")
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            enabled = !isExecuting,
+                            onClick = onRun,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("run_script_${script.id}")
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isConnected) "Jalankan" else "Uji / Buka")
+                        }
                     }
                 }
             }
@@ -760,5 +801,127 @@ private fun CategoryBadge(category: ScriptCategory, compact: Boolean = false) {
                 vertical = if (compact) 2.dp else 3.dp
             )
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginWebUiSheet(
+    session: com.example.ui.ShellBridgeViewModel.PluginWebUiSession,
+    onExecuteCommand: (String, String) -> Pair<Int, String>,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = session.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "WebUI • ${session.modDir}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Tutup")
+                }
+            }
+
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    android.webkit.WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = true
+                        settings.allowContentAccess = true
+                        @Suppress("DEPRECATION")
+                        settings.allowFileAccessFromFileURLs = true
+                        @Suppress("DEPRECATION")
+                        settings.allowUniversalAccessFromFileURLs = true
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+
+                        val jsBridge = object {
+                            @android.webkit.JavascriptInterface
+                            fun exec(cmd: String): String {
+                                val (_, out) = onExecuteCommand(cmd, session.modDir)
+                                return out
+                            }
+
+                            @android.webkit.JavascriptInterface
+                            fun execSync(cmd: String): String {
+                                val (code, out) = onExecuteCommand(cmd, session.modDir)
+                                val escaped = org.json.JSONObject.quote(out)
+                                return """{"errno":$code,"stdout":$escaped,"stderr":""}"""
+                            }
+
+                            @android.webkit.JavascriptInterface
+                            fun getToken(): String = session.bridgeToken
+
+                            @android.webkit.JavascriptInterface
+                            fun toast(msg: String) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+
+                        // Daftarkan interface standar WebUI AxManager (axeron) dan KernelSU (ksu)
+                        addJavascriptInterface(jsBridge, "axeron")
+                        addJavascriptInterface(jsBridge, "ksu")
+                        addJavascriptInterface(jsBridge, "AxBridge")
+
+                        webViewClient = object : android.webkit.WebViewClient() {
+                            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                // Polyfill kompatibilitas promise exec() untuk plugin modern AxManager/KSU
+                                view?.evaluateJavascript(
+                                    """
+                                    (function() {
+                                      if (window.axeron && !window.axeron.run) {
+                                        window.axeron.run = function(cmd) {
+                                          return Promise.resolve(JSON.parse(window.axeron.execSync(cmd)));
+                                        };
+                                      }
+                                      if (window.ksu && !window.ksu.exec) {
+                                        window.ksu.exec = window.axeron.exec;
+                                      }
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
+                        }
+
+                        val urlWithToken = if (session.bridgeToken.isNotEmpty()) {
+                            "${android.net.Uri.fromFile(session.indexFile)}?token=${session.bridgeToken}"
+                        } else {
+                            android.net.Uri.fromFile(session.indexFile).toString()
+                        }
+                        loadUrl(urlWithToken)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
     }
 }

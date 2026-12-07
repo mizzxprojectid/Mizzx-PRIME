@@ -368,6 +368,7 @@ fun ShellBridgeApp(
                     }
 
                     composable<ScriptsRoute> {
+                        val activeWebUiSession by viewModel.activeWebUiSession.collectAsStateWithLifecycle()
                         ScriptsScreen(
                             scripts = scripts,
                             pendingShellLoad = pendingShellLoad,
@@ -390,7 +391,11 @@ fun ShellBridgeApp(
                                 if (runNow) navigateTo(TerminalRoute)
                             },
                             onDismissLoadedShell = viewModel::dismissPendingShellLoad,
-                            onImportAxManager = viewModel::importAxManagerPlugins
+                            onImportAxManager = viewModel::importAxManagerPlugins,
+                            activeWebUiSession = activeWebUiSession,
+                            onOpenWebUi = { script -> viewModel.openPluginWebUi(script) },
+                            onDismissWebUi = { viewModel.dismissPluginWebUi() },
+                            onExecuteWebUiCommand = { cmd, modDir -> viewModel.executeWebUiCommandBlocking(cmd, modDir) }
                         )
                     }
 
