@@ -235,7 +235,18 @@ class AdbClient(private val keyManager: AdbKeyManager) {
                 runCatching { rawSocket?.close() }
             }
         }
-        val err = lastException ?: IllegalStateException("Gagal terhubung ke Wireless Debugging ADB")
+        val rawErr = lastException ?: IllegalStateException("Gagal terhubung ke Wireless Debugging ADB")
+        val refused = rawErr is java.net.ConnectException ||
+            rawErr.message.orEmpty().contains("ECONNREFUSED", ignoreCase = true)
+        val err: Exception = if (refused) {
+            java.net.ConnectException(
+                "Koneksi ditolak di port $port (dicoba: ${hostsToTry.joinToString()}). " +
+                    "Port Debugging nirkabel berubah setiap kali diaktifkan ulang. " +
+                    "Cek 'Alamat IP & port' terbaru di Opsi Developer > Debugging nirkabel."
+            ).also { it.initCause(rawErr) }
+        } else {
+            rawErr
+        }
         disconnectInternal(AdbConnectionState.Error(err.message ?: "Gagal terhubung ke Wireless Debugging ADB"))
         Result.failure(err)
     }

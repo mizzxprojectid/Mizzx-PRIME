@@ -46,7 +46,7 @@ import com.example.ui.PairingUiState
 /**
  * Layar "Debug Nirkabel": satu tempat untuk seluruh proses Wireless Debugging
  * (mDNS discovery -> pairing -> koneksi) beserta log aktivitasnya.
- * Memakai sheet yang sudah ada: [WirelessPairingSheet] dan [ManualConnectSheet].
+ * Memakai sheet yang sudah ada: [WirelessPairingSheet].
  */
 @Composable
 fun WirelessDebugScreen(
@@ -61,7 +61,6 @@ fun WirelessDebugScreen(
     onOpenDeveloperSettings: () -> Unit,
     onSendPairingNotification: () -> Boolean,
     onPair: (host: String, port: Int, code: String) -> Unit,
-    onConnect: (host: String, port: Int) -> Unit,
     onDisconnect: () -> Unit,
     onClearActivity: () -> Unit,
     onClearPairingState: () -> Unit,
@@ -73,18 +72,11 @@ fun WirelessDebugScreen(
     val pairingService = services.firstOrNull {
         it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
     }
-    val connectService = services.firstOrNull {
-        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
-    }
 
     var showPairSheet by remember { mutableStateOf(false) }
     var pairHost by remember { mutableStateOf("127.0.0.1") }
     var pairPort by remember { mutableStateOf("") }
     var pairCode by remember { mutableStateOf("") }
-
-    var showConnectSheet by remember { mutableStateOf(false) }
-    var manualHost by remember { mutableStateOf("127.0.0.1") }
-    var manualPort by remember { mutableStateOf(if (wirelessSupported) "" else "5555") }
 
     LaunchedEffect(Unit) { onStartDiscovery() }
 
@@ -93,12 +85,6 @@ fun WirelessDebugScreen(
         pairingService?.let {
             pairHost = it.host
             pairPort = it.port.toString()
-        }
-    }
-    LaunchedEffect(connectService?.host, connectService?.port) {
-        connectService?.let {
-            manualHost = it.host
-            manualPort = it.port.toString()
         }
     }
     LaunchedEffect(pairingState) {
@@ -212,7 +198,7 @@ fun WirelessDebugScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!wirelessSupported) {
                         Text(
-                            "Android di bawah 11 tidak punya pairing kode. Jalankan 'adb tcpip 5555' lewat USB sekali, lalu pakai 'Hubungkan manual' ke 127.0.0.1:5555.",
+                            "Android di bawah 11 tidak mendukung Debugging nirkabel dengan kode pairing, jadi layar ini tidak bisa dipakai di perangkat ini.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     } else {
@@ -246,11 +232,18 @@ fun WirelessDebugScreen(
                         ) { Text("Pairing manual (split-screen)") }
                     }
 
-                    Text(if (wirelessSupported) "3. Hubungkan" else "Hubungkan", fontWeight = FontWeight.SemiBold)
-                    Button(
-                        onClick = { showConnectSheet = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Hubungkan manual") }
+                    if (wirelessSupported) {
+                        Text("3. Hubungkan", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (connected) {
+                                "Terhubung."
+                            } else {
+                                "Terhubung otomatis setelah pairing selesai dan layanan Debugging nirkabel terdeteksi."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (connected) {
                         OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
                             Text("Putuskan sesi")
@@ -276,23 +269,6 @@ fun WirelessDebugScreen(
                 if (port != null) onPair(pairHost.trim(), port, pairCode)
             },
             onDismiss = { showPairSheet = false }
-        )
-    }
-
-    if (showConnectSheet) {
-        ManualConnectSheet(
-            manualHost = manualHost,
-            manualPort = manualPort,
-            onManualHostChange = { manualHost = it },
-            onManualPortChange = { manualPort = it.filter(Char::isDigit) },
-            onConnectSubmit = {
-                val port = manualPort.toIntOrNull()
-                if (port != null) {
-                    onConnect(manualHost.trim(), port)
-                    showConnectSheet = false
-                }
-            },
-            onDismiss = { showConnectSheet = false }
         )
     }
 }

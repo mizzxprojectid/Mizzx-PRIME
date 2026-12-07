@@ -409,6 +409,16 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     lastLoggedConnectEndpoint = connectKey
                     if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
                 }
+                // Koneksi otomatis ke layanan Debugging nirkabel yang terdeteksi.
+                val state = connectionState.value
+                val busy = state is AdbConnectionState.Connected || state is AdbConnectionState.Connecting
+                if (connectSvc != null && connectKey != null && !busy &&
+                    preferences.value.autoConnectMdns && connectKey != autoConnectedEndpoint
+                ) {
+                    autoConnectedEndpoint = connectKey
+                    logWireless("Menghubungkan otomatis ke $connectKey …")
+                    connectToAdb(connectSvc.host, connectSvc.port)
+                }
             }
         }
     }
@@ -438,7 +448,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private fun connectAfterPairing() {
         viewModelScope.launch {
             repeat(12) {
-                if (connectionState.value is AdbConnectionState.Connected) return@launch
+                val st = connectionState.value
+                if (st is AdbConnectionState.Connected || st is AdbConnectionState.Connecting) return@launch
                 val endpoint = discoveredServices.value.firstOrNull {
                     it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
                 }
@@ -448,7 +459,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 delay(500L)
             }
-            logWireless("Port koneksi belum terdeteksi. Hubungkan manual dari layar ini.")
+            logWireless("Port koneksi belum terdeteksi. Pastikan Debugging nirkabel aktif, lalu buka ulang layar ini.")
         }
     }
 
@@ -489,7 +500,39 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             preferencesManager.saveLastEndpoint(host, port)
             appendTerminalLine("Menghubungkan ke $host:$port via ADB TLS...", TerminalLine.Kind.INFO)
             logWireless("Menghubungkan ke $host:$port …")
-            val result = adbClient.connect(host, port)
+            var result = adbClient.connect(host, port)
+            var hint = ""
+            if (result.isFailure && isRefusedOrTimeout(result.exceptionOrNull())) {
+                // Port Wireless Debugging berubah tiap kali diaktifkan ulang; port yang tersimpan/terdeteksi bisa basi.
+                logWireless("Port $port tidak merespons (kemungkinan port lama). Memindai ulang port terbaru …")
+                mdnsDiscovery.stopDiscovery()   // buang entri mDNS basi
+                mdnsDiscovery.startDiscovery()
+                var fresh: DiscoveredAdbService? = null
+                var waited = 0
+                while (fresh == null && waited < 5000) {
+                    delay(400L)
+                    waited += 400
+                    fresh = discoveredServices.value.firstOrNull {
+                        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT && it.port != port
+                    }
+                }
+                val retry = fresh
+                if (retry != null) {
+                    logWireless("Menemukan port baru ${retry.host}:${retry.port}, mencoba lagi …")
+                    autoConnectedEndpoint = "${retry.host}:${retry.port}"
+                    preferencesManager.saveLastEndpoint(retry.host, retry.port)
+                    result = adbClient.connect(retry.host, retry.port)
+                } else {
+                    val sameStillListed = discoveredServices.value.any {
+                        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT && it.port == port
+                    }
+                    hint = if (sameStillListed) {
+                        " Layanan terdeteksi tetapi menolak koneksi: matikan lalu hidupkan lagi Debugging nirkabel, lalu coba lagi."
+                    } else {
+                        " Layanan Debugging nirkabel tidak terdeteksi: pastikan 'Debugging nirkabel' aktif dan perangkat terhubung Wi-Fi."
+                    }
+                }
+            }
             result.onSuccess { connected ->
                 val proto = if (connected.isTls) "TLS 1.3" else "TCP"
                 val model = connected.deviceModel.ifBlank { "Perangkat Android" }
@@ -498,12 +541,23 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 logWireless(msg)
                 _snackbarEvents.tryEmit(msg)
             }.onFailure { err ->
-                val msg = err.message ?: "Koneksi gagal"
+                val msg = (err.message ?: "Koneksi gagal") + hint
                 logWireless("Koneksi gagal: $msg")
                 appendTerminalLine("Koneksi gagal: $msg", TerminalLine.Kind.STDERR)
                 _snackbarEvents.tryEmit(msg)
             }
         }
+    }
+
+    private fun isRefusedOrTimeout(err: Throwable?): Boolean {
+        var t = err
+        while (t != null) {
+            if (t is java.net.ConnectException || t is java.net.SocketTimeoutException) return true
+            val m = t.message.orEmpty()
+            if (m.contains("ECONNREFUSED", ignoreCase = true)) return true
+            t = t.cause
+        }
+        return false
     }
 
     fun disconnectAdb() {

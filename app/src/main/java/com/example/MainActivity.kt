@@ -365,7 +365,6 @@ fun ShellBridgeApp(
                             onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
                             onSendPairingNotification = { viewModel.sendPairingNotification(context) },
                             onPair = viewModel::pairDevice,
-                            onConnect = viewModel::connectToAdb,
                             onDisconnect = viewModel::disconnectAdb,
                             onClearActivity = viewModel::clearWirelessActivity,
                             onClearPairingState = viewModel::clearPairingState
