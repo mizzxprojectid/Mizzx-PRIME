@@ -1824,7 +1824,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 content = scriptContent,
                 category = ScriptCategory.VVIP,
                 autoRunOnConnect = false,
-                runOrder = existing?.runOrder ?: scripts.value.size
+                runOrder = existing?.runOrder ?: -1
             )
 
             repository.saveScript(entity)
