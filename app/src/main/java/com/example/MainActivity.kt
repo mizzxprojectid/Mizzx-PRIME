@@ -389,8 +389,7 @@ fun ShellBridgeApp(
                                 viewModel.confirmPendingShellLoad(autoRun, runNow)
                                 if (runNow) navigateTo(TerminalRoute)
                             },
-                            onDismissLoadedShell = viewModel::dismissPendingShellLoad,
-                            onImportAxManager = viewModel::importAxManagerPlugins
+                            onDismissLoadedShell = viewModel::dismissPendingShellLoad
                         )
                     }
 
