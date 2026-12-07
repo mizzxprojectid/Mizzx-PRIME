@@ -188,7 +188,7 @@ class OverlayService : Service() {
     private fun effectiveDensity(): Float {
         val dm = resources.displayMetrics
         val shortSide = minOf(dm.widthPixels, dm.heightPixels).toFloat()
-        return (shortSide / 380f).coerceAtMost(dm.density).coerceAtLeast(0.5f)
+        return (shortSide / 400f).coerceIn(0.6f, 3.5f)
     }
 
     private fun dp(v: Int): Int = (v * effectiveDensity()).roundToInt().coerceAtLeast(1)
@@ -205,6 +205,7 @@ class OverlayService : Service() {
 
     private fun chip(label: String, danger: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
         text = label
+        setSingleLine(true)
         setTextColor(if (danger) RED else Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
         typeface = Typeface.DEFAULT_BOLD
