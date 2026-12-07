@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
@@ -88,7 +87,6 @@ fun ScriptsScreen(
     onSetAllLoadedCandidatesSelected: (Boolean) -> Unit,
     onConfirmLoadedShell: (Boolean, Boolean) -> Unit,
     onDismissLoadedShell: () -> Unit,
-    onImportAxManager: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<ScriptCategory?>(null) }
@@ -103,15 +101,26 @@ fun ScriptsScreen(
         }
     }
 
-    val allowedCategories = remember { listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN) }
-    val installed = remember(scripts) { scripts.filter { it.category in allowedCategories } }
-    val filteredScripts = remember(installed, selectedCategory) {
-        if (selectedCategory == null) installed
-        else installed.filter { it.category == selectedCategory }
+    val filteredScripts = remember(scripts, selectedCategory) {
+        if (selectedCategory == null) scripts
+        else scripts.filter { it.category == selectedCategory }
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    editingScript = null
+                    showEditorSheet = true
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("new_script_fab")
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Buat skrip shell baru")
+            }
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -139,11 +148,11 @@ fun ScriptsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Module & Plugin",
+                                text = "Pustaka Skrip Shell (.sh)",
                                 style = MaterialTheme.typography.headlineSmall
                             )
                             Text(
-                                text = "Pasang module VVIP Mizzx dan plugin AxManager (.zip), lalu jalankan.",
+                                text = "Muat file .sh atau paket .zip berisi skrip shell, lalu jalankan otomatis.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -168,22 +177,8 @@ fun ScriptsScreen(
                         ) {
                             Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Pasang")
+                            Text("Load Shell")
                         }
-                    }
-                }
-
-                item {
-                    OutlinedButton(
-                        onClick = onImportAxManager,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("import_axmanager_button")
-                    ) {
-                        Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ambil plugin dari AxManager")
                     }
                 }
 
@@ -193,10 +188,10 @@ fun ScriptsScreen(
                             FilterChip(
                                 selected = selectedCategory == null,
                                 onClick = { selectedCategory = null },
-                                label = { Text("Semua (${installed.size})") }
+                                label = { Text("Semua (${scripts.size})") }
                             )
                         }
-                        items(allowedCategories) { cat ->
+                        items(ScriptCategory.entries) { cat ->
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = {
@@ -229,10 +224,10 @@ fun ScriptsScreen(
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                Text("Belum ada module / plugin", style = MaterialTheme.typography.titleSmall)
+                                Text("Belum ada skrip di kategori ini", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Tekan Pasang untuk memilih .zip module VVIP, atau ambil plugin langsung dari AxManager.",
+                                    "Tekan + untuk menulis skrip baru atau Impor .sh dari penyimpanan.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -459,7 +454,7 @@ private fun ScriptEditorSheet(
     var name by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.name ?: "") }
     var fileName by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.fileName ?: "my_script.sh") }
     var description by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.description ?: "") }
-    var category by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.category ?: ScriptCategory.VVIP) }
+    var category by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.category ?: ScriptCategory.CUSTOM) }
     var content by rememberSaveable(initialScript?.id) {
         mutableStateOf(
             initialScript?.content ?: "#!/system/bin/sh\necho \"Menjalankan perintah shell...\"\n"
@@ -512,7 +507,7 @@ private fun ScriptEditorSheet(
 
             Text("Kategori", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN)) { cat ->
+                items(ScriptCategory.entries) { cat ->
                     FilterChip(
                         selected = category == cat,
                         onClick = { category = cat },
@@ -608,11 +603,11 @@ private fun LoadShellPreviewSheet(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Pasang (${loadResult.sourceLabel})",
+                        text = "Load Shell (${loadResult.sourceLabel})",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "${loadResult.candidates.size} file ditemukan" +
+                        text = "${loadResult.candidates.size} file .sh ditemukan" +
                             if (loadResult.skippedCount > 0) " • ${loadResult.skippedCount} file non-sh dilewati" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
