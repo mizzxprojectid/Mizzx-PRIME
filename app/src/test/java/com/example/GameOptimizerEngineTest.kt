@@ -29,6 +29,7 @@ private class FakeDao : ShellBridgeDao {
     override suspend fun deleteScriptById(id: Long) {}
     override suspend fun deleteLegacyBreventStarter() {}
     override suspend fun migrateLegacyBreventCategory() {}
+    override suspend fun deleteNonModuleScripts() {}
     override suspend fun setAutoRun(id: Long, enabled: Boolean) {}
     override suspend fun updateScriptRunResult(id: Long, timestamp: Long, exitCode: Int) {}
     override fun observeLogs() = emptyFlow<List<com.example.data.ExecutionLogEntity>>()
