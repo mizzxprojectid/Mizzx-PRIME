@@ -14,6 +14,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -324,6 +326,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         val hz = PrimeStore.refreshRate(activity, game.pkg)
         val bright = PrimeStore.brightnessPercent(activity, game.pkg)
         val dns = PrimeStore.dnsPreset(activity, game.pkg)
+        val dpiDp = PrimeStore.dpiScale(activity, game.pkg)
         val tuning = when (profile) {
             "Hemat" -> GamePerformanceProfile.BATTERY_SAVER
             "Turbo" -> GamePerformanceProfile.PRO_GAMING
@@ -334,7 +337,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
             try {
                 // Profil performa hanya diterapkan bila overlay aktif, karena overlay yang memulihkannya saat sesi selesai.
                 val applyTuning = overlayOn && sh.isPrivileged()
-                if (!applyTuning && (animScale != "1.0" || hz != "default" || bright > 0 || dns != "default")) {
+                if (!applyTuning && (animScale != "1.0" || hz != "default" || bright > 0 || dns != "default" || dpiDp != "default")) {
                     Toast.makeText(
                         activity,
                         "Aktifkan Overlay & Shizuku agar skala animasi, refresh rate, kecerahan, & DNS diterapkan.",
@@ -354,7 +357,8 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                                     animationScaleOverride = animScale,
                                     refreshRateHz = hz,
                                     brightnessPercent = bright,
-                                    dnsPreset = dns
+                                    dnsPreset = dns,
+                                    targetWidthDp = dpiDp
                                 )
                             ).collect { }
                         }
@@ -627,6 +631,7 @@ fun GameSpaceDashboard(
         ) {
             RailTab(activeTab == "v1", "Game", Icons.Filled.SportsEsports) { onTabChange("v1") }
             RailTab(activeTab == "v2", "Mode", Icons.Filled.Tune) { onTabChange("v2") }
+            RailTab(activeTab == "v5", "Tweak", Icons.Filled.Speed) { onTabChange("v5") }
             RailTab(activeTab == "v3", "Riwayat", Icons.Filled.History) { onTabChange("v3") }
             RailTab(activeTab == "v4", "Overlay", Icons.Filled.Layers) { onTabChange("v4") }
         }
@@ -668,6 +673,7 @@ fun GameSpaceDashboard(
             Box(Modifier.fillMaxSize().weight(1f)) {
                 when (activeTab) {
                     "v2" -> ModeTabContent(globalProfile, onProfileChange, toggles, onToggleChange)
+                    "v5" -> TweakTabContent(games, lastPlayed)
                     "v3" -> HistoryTabContent(sessions, onClearHistory)
                     "v4" -> OverlayTabContent(overlayConfig, onOverlayConfigChange)
                     else -> GameTabContent(games, telemetry, gameProfiles, globalProfile, pins, lastPlayed, onTogglePin, onQuickPlay, onSelectGame)
@@ -1070,6 +1076,186 @@ fun ModeTabContent(
     }
 }
 
+
+@Composable
+fun TweakTabContent(
+    games: List<GameItem>?,
+    lastPlayed: GameItem?
+) {
+    val ctx = LocalContext.current
+    val gameList = games.orEmpty()
+    var selectedPkg by remember(gameList.size, lastPlayed?.pkg) {
+        mutableStateOf(lastPlayed?.pkg ?: gameList.firstOrNull()?.pkg ?: "")
+    }
+    val activeGame = gameList.firstOrNull { it.pkg == selectedPkg } ?: gameList.firstOrNull()
+    val pkg = activeGame?.pkg.orEmpty()
+
+    var animScale by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.animScale(ctx, pkg) else "1.0") }
+    var hz by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.refreshRate(ctx, pkg) else "default") }
+    var dpiDp by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dpiScale(ctx, pkg) else "default") }
+    var bright by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.brightnessPercent(ctx, pkg) else -1) }
+    var dns by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dnsPreset(ctx, pkg) else "default") }
+    var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
+    var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
+
+    LazyColumn(
+        Modifier.fillMaxSize().widthIn(max = 720.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = PCard),
+                border = BorderStroke(1.dp, PLine),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Target Game", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PText)
+                    if (gameList.isEmpty()) {
+                        Text("Belum ada game terdeteksi.", color = PMuted, fontSize = 12.sp)
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(gameList, key = { it.pkg }) { g ->
+                                val sel = g.pkg == pkg
+                                Button(
+                                    onClick = { selectedPkg = g.pkg },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = if (sel) PRed else PBg),
+                                    border = BorderStroke(1.dp, if (sel) PRed else PLine),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(g.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (sel) Color.White else PText, maxLines = 1)
+                                }
+                            }
+                        }
+                        Text(
+                            "Pengaturan di bawah diterapkan untuk ${activeGame?.name ?: "game"} saat Overlay & Shizuku aktif.",
+                            color = PMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (pkg.isNotEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = PCard),
+                    border = BorderStroke(1.dp, PLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Layar & Sentuhan", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PText)
+
+                        Text("Skala animasi", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                        OptionChipRow(
+                            options = listOf("0.0" to "0x (Mati)", "0.5" to "0.5x", "0.75" to "0.75x", "1.0" to "1x"),
+                            selected = animScale,
+                            onSelect = { animScale = it; PrimeStore.setAnimScale(ctx, pkg, it) }
+                        )
+
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                        Text("Refresh rate layar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "60" to "60Hz", "90" to "90Hz", "120" to "120Hz"),
+                            selected = hz,
+                            onSelect = { hz = it; PrimeStore.setRefreshRate(ctx, pkg, it) }
+                        )
+
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                        Text("DPI Licin (Smallest Width)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "500" to "500dp", "600" to "600dp", "720" to "720dp"),
+                            selected = dpiDp,
+                            onSelect = { dpiDp = it; PrimeStore.setDpiScale(ctx, pkg, it) }
+                        )
+                        Text("Membuat geseran aim lebih enteng tanpa menurunkan grafik (otomatis reset saat keluar Overlay).", color = PMuted, fontSize = 11.sp)
+
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                        Text("Kunci kecerahan layar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                        OptionChipRow(
+                            options = listOf("-1" to "Default", "50" to "50%", "75" to "75%", "100" to "100%"),
+                            selected = bright.toString(),
+                            onSelect = {
+                                val v = it.toIntOrNull() ?: -1
+                                bright = v
+                                PrimeStore.setBrightnessPercent(ctx, pkg, v)
+                            }
+                        )
+
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Anti-Redup Layar (Keep Screen On)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                                Text("Layar tetap menyala selama berada di lobi/game.", color = PMuted, fontSize = 11.sp)
+                            }
+                            Switch(checked = keepScreenOn, onCheckedChange = {
+                                keepScreenOn = it
+                                PrimeStore.setKeepScreenOn(ctx, pkg, it)
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = PCard),
+                border = BorderStroke(1.dp, PLine),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Jaringan & Bidikan", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PText)
+
+                    if (pkg.isNotEmpty()) {
+                        Text("Private DNS Gaming", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "cloudflare" to "1.1.1.1", "google" to "Google"),
+                            selected = dns,
+                            onSelect = { dns = it; PrimeStore.setDnsPreset(ctx, pkg, it) }
+                        )
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Crosshair (Titik Bidik)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                            Text("Tampilkan bidikan di tengah layar selama Overlay aktif.", color = PMuted, fontSize = 11.sp)
+                        }
+                        Switch(checked = crosshair.enabled, onCheckedChange = {
+                            crosshair = crosshair.copy(enabled = it)
+                            PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                        })
+                    }
+                    if (crosshair.enabled) {
+                        OptionChipRow(
+                            options = listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar"),
+                            selected = crosshair.style.toString(),
+                            onSelect = {
+                                crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
+                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                            }
+                        )
+                        OptionChipRow(
+                            options = listOf("#00FF88" to "Hijau", "#FF3B30" to "Merah", "#00E5FF" to "Cyan", "#FFD60A" to "Kuning"),
+                            selected = crosshair.colorHex,
+                            onSelect = {
+                                crosshair = crosshair.copy(colorHex = it)
+                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun HistoryTabContent(sessions: List<SessionRecord>, onClearHistory: () -> Unit) {
     LazyColumn(
@@ -1143,12 +1329,6 @@ fun GameDetailBottomSheet(
     var selectedProfile by remember(game.pkg) { mutableStateOf(profile) }
     val ctx = LocalContext.current
     var script by remember(game.pkg) { mutableStateOf(PrimeStore.gameScript(ctx, game.pkg)) }
-    var animScale by remember(game.pkg) { mutableStateOf(PrimeStore.animScale(ctx, game.pkg)) }
-    var hz by remember(game.pkg) { mutableStateOf(PrimeStore.refreshRate(ctx, game.pkg)) }
-    var bright by remember(game.pkg) { mutableStateOf(PrimeStore.brightnessPercent(ctx, game.pkg)) }
-    var dns by remember(game.pkg) { mutableStateOf(PrimeStore.dnsPreset(ctx, game.pkg)) }
-    var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
-    var keepScreenOn by remember(game.pkg) { mutableStateOf(PrimeStore.keepScreenOn(ctx, game.pkg)) }
     val isFreeFire = game.pkg == FreeFirePackages.FREE_FIRE || game.pkg == FreeFirePackages.FREE_FIRE_MAX
     val savedSensi = remember(game.pkg, sensiVersion) { PrimeStore.loadSensi(ctx, game.pkg) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1190,90 +1370,6 @@ fun GameDetailBottomSheet(
                 onUpdateProfile(p)
             }
             Text(PROFILES[selectedProfile] ?: "", color = PMuted, fontSize = 12.sp)
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Text("Skala animasi", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-            OptionChipRow(
-                options = listOf("0.0" to "0x (Mati)", "0.5" to "0.5x", "0.75" to "0.75x", "1.0" to "1x"),
-                selected = animScale,
-                onSelect = {
-                    animScale = it
-                    PrimeStore.setAnimScale(ctx, game.pkg, it)
-                }
-            )
-            Text("Mengatur kecepatan animasi sistem saat game aktif (otomatis kembali 1x saat selesai).", color = PMuted, fontSize = 12.sp)
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Text("Refresh rate layar", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-            OptionChipRow(
-                options = listOf("default" to "Default", "60" to "60Hz", "90" to "90Hz", "120" to "120Hz"),
-                selected = hz,
-                onSelect = { hz = it; PrimeStore.setRefreshRate(ctx, game.pkg, it) }
-            )
-            Text("Kunci refresh rate saat game aktif (otomatis kembali saat keluar Overlay).", color = PMuted, fontSize = 12.sp)
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Text("Kunci kecerahan layar", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-            OptionChipRow(
-                options = listOf("-1" to "Default", "50" to "50%", "75" to "75%", "100" to "100%"),
-                selected = bright.toString(),
-                onSelect = {
-                    val v = it.toIntOrNull() ?: -1
-                    bright = v
-                    PrimeStore.setBrightnessPercent(ctx, game.pkg, v)
-                }
-            )
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Text("Private DNS Gaming", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-            OptionChipRow(
-                options = listOf("default" to "Default", "cloudflare" to "1.1.1.1", "google" to "Google"),
-                selected = dns,
-                onSelect = { dns = it; PrimeStore.setDnsPreset(ctx, game.pkg, it) }
-            )
-            Text("Ubah Private DNS sementara saat bermain untuk kestabilan koneksi.", color = PMuted, fontSize = 12.sp)
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Crosshair (Titik Bidik)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-                    Text("Tampilkan bidikan di tengah layar selama Overlay aktif.", color = PMuted, fontSize = 12.sp)
-                }
-                Switch(checked = crosshair.enabled, onCheckedChange = {
-                    crosshair = crosshair.copy(enabled = it)
-                    PrimeStore.saveCrosshairConfig(ctx, crosshair)
-                })
-            }
-            if (crosshair.enabled) {
-                OptionChipRow(
-                    options = listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar"),
-                    selected = crosshair.style.toString(),
-                    onSelect = {
-                        crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
-                        PrimeStore.saveCrosshairConfig(ctx, crosshair)
-                    }
-                )
-                OptionChipRow(
-                    options = listOf("#00FF88" to "Hijau", "#FF3B30" to "Merah", "#00E5FF" to "Cyan", "#FFD60A" to "Kuning"),
-                    selected = crosshair.colorHex,
-                    onSelect = {
-                        crosshair = crosshair.copy(colorHex = it)
-                        PrimeStore.saveCrosshairConfig(ctx, crosshair)
-                    }
-                )
-            }
-
-            HorizontalDivider(color = PLine, thickness = 1.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Anti-Redup Layar (Keep Screen On)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
-                    Text("Layar tetap menyala selama berada di lobi/game.", color = PMuted, fontSize = 12.sp)
-                }
-                Switch(checked = keepScreenOn, onCheckedChange = {
-                    keepScreenOn = it
-                    PrimeStore.setKeepScreenOn(ctx, game.pkg, it)
-                })
-            }
 
             HorizontalDivider(color = PLine, thickness = 1.dp)
             Text("Skrip otomatis (.sh)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PText)
