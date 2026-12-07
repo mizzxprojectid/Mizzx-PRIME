@@ -393,7 +393,8 @@ class GameSpaceManager(private val context: Context) {
             animationScaleOverride: String? = null,
             refreshRateHz: String? = null,
             brightnessPercent: Int? = null,
-            dnsPreset: String? = null
+            dnsPreset: String? = null,
+            targetWidthDp: String? = null
         ): String {
             val animScale = when {
                 !enableGameMode -> "1.0"
@@ -431,7 +432,8 @@ class GameSpaceManager(private val context: Context) {
                 if (enableGameMode) {
                     val hasDisplayOrDns = (!refreshRateHz.isNullOrBlank() && refreshRateHz != "default") ||
                         (brightnessPercent != null && brightnessPercent in 1..100) ||
-                        (!dnsPreset.isNullOrBlank() && dnsPreset != "default")
+                        (!dnsPreset.isNullOrBlank() && dnsPreset != "default") ||
+                        (!targetWidthDp.isNullOrBlank() && targetWidthDp != "default")
                     if (hasDisplayOrDns) {
                         appendLine("BACKUP=/data/local/tmp/mizzx_prime_backup.env")
                         appendLine("if [ ! -f \"\$BACKUP\" ]; then")
@@ -462,6 +464,21 @@ class GameSpaceManager(private val context: Context) {
                             appendLine("settings put global private_dns_specifier dns.google >/dev/null 2>&1 || true")
                         }
                     }
+                    val dpInt = targetWidthDp?.toIntOrNull()
+                    if (dpInt != null && dpInt in 360..900) {
+                        appendLine("phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1)")
+                        appendLine("if [ -n \"\$phys\" ]; then")
+                        appendLine("  pw=\$(echo \"\$phys\" | cut -dx -f1)")
+                        appendLine("  ph=\$(echo \"\$phys\" | cut -dx -f2)")
+                        appendLine("  short_px=\$pw")
+                        appendLine("  if [ \"\$ph\" -lt \"\$pw\" ] 2>/dev/null; then short_px=\$ph; fi")
+                        appendLine("  if [ \"\$short_px\" -gt 0 ] 2>/dev/null; then")
+                        appendLine("    ndpi=\$(( (short_px * 160) / $dpInt ))")
+                        appendLine("    if [ \"\$ndpi\" -lt 160 ]; then ndpi=160; fi")
+                        appendLine("    wm density \"\$ndpi\" >/dev/null 2>&1 || true")
+                        appendLine("  fi")
+                        appendLine("fi")
+                    }
                 } else {
                     appendLine("BACKUP=/data/local/tmp/mizzx_prime_backup.env")
                     appendLine("if [ -f \"\$BACKUP\" ]; then")
@@ -472,6 +489,7 @@ class GameSpaceManager(private val context: Context) {
                     appendLine("  if [ -n \"\$orig_bval\" ] && [ \"\$orig_bval\" != \"null\" ]; then settings put system screen_brightness \"\$orig_bval\" >/dev/null 2>&1 || true; fi")
                     appendLine("  if [ -z \"\$orig_dns_mode\" ] || [ \"\$orig_dns_mode\" = \"null\" ]; then settings delete global private_dns_mode >/dev/null 2>&1 || true; else settings put global private_dns_mode \"\$orig_dns_mode\" >/dev/null 2>&1 || true; fi")
                     appendLine("  if [ -z \"\$orig_dns_spec\" ] || [ \"\$orig_dns_spec\" = \"null\" ]; then settings delete global private_dns_specifier >/dev/null 2>&1 || true; else settings put global private_dns_specifier \"\$orig_dns_spec\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  wm density reset >/dev/null 2>&1 || true")
                     appendLine("  rm -f \"\$BACKUP\" >/dev/null 2>&1 || true")
                     appendLine("fi")
                 }

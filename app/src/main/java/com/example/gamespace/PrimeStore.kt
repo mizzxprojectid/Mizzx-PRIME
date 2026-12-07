@@ -187,6 +187,13 @@ object PrimeStore {
         prefs(ctx).edit().putString("dns:$pkg", preset).apply()
     }
 
+    fun dpiScale(ctx: Context, pkg: String): String =
+        prefs(ctx).getString("dpi:$pkg", "default") ?: "default"
+
+    fun setDpiScale(ctx: Context, pkg: String, dp: String) {
+        prefs(ctx).edit().putString("dpi:$pkg", dp).apply()
+    }
+
     // ---------- Sensitivitas Free Fire ----------
     fun saveSensi(ctx: Context, pkg: String, rec: SensitivityRecommendation) {
         runCatching { prefs(ctx).edit().putString("sensi:$pkg", json.encodeToString(rec)).apply() }
