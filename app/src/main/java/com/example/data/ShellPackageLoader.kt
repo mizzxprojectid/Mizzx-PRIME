@@ -3,10 +3,13 @@ package com.example.data
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 data class LoadedShellCandidate(
     val id: String,
@@ -27,18 +30,15 @@ data class ShellLoadResult(
 )
 
 /**
- * Safely parses `.sh` files and `.zip` archives containing `.sh` scripts from Android SAF URIs
- * or raw InputStreams with Zip-Bomb / path-traversal safeguards.
+ * Memuat paket .zip khusus Module VVIP dan Plugin dari AxManager dengan proteksi Zip-Bomb / path-traversal.
  */
 object ShellPackageLoader {
-    private const val MAX_SINGLE_SCRIPT_BYTES = 512 * 1024 // 512 KiB
-    private const val MAX_TOTAL_EXTRACTED_BYTES = 5 * 1024 * 1024 // 5 MiB
-    private const val MAX_SCRIPTS_PER_ARCHIVE = 50
+    private const val MAX_TOTAL_EXTRACTED_BYTES = 8 * 1024 * 1024 // 8 MiB
     private val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
 
     fun loadFromUris(resolver: ContentResolver, uris: List<Uri>): ShellLoadResult {
         if (uris.isEmpty()) {
-            return ShellLoadResult("Kosong", false, emptyList(), errorMessage = "Tidak ada file yang dipilih.")
+            return ShellLoadResult("Kosong", false, emptyList(), errorMessage = "Tidak ada file paket yang dipilih.")
         }
 
         val allCandidates = mutableListOf<LoadedShellCandidate>()
@@ -47,7 +47,7 @@ object ShellPackageLoader {
         val labels = mutableListOf<String>()
 
         for (uri in uris) {
-            val fileName = resolveFileName(resolver, uri) ?: "script_${labels.size + 1}"
+            val fileName = resolveFileName(resolver, uri) ?: "paket_${labels.size + 1}.zip"
             labels.add(fileName)
             val result = resolver.openInputStream(uri)?.use { stream ->
                 loadFromStream(fileName, stream)
@@ -61,32 +61,14 @@ object ShellPackageLoader {
             totalSkipped += result.skippedCount
         }
 
-        val combinedLabel = if (labels.size == 1) labels.first() else "${labels.size} file dipilih"
-        val allowed = allCandidates.filter {
-            it.category == ScriptCategory.VVIP || it.category == ScriptCategory.PLUGIN
-        }
-        if (allCandidates.isNotEmpty() && allowed.isEmpty()) {
-            return ShellLoadResult(
-                sourceLabel = combinedLabel,
-                isZipArchive = anyZip,
-                candidates = emptyList(),
-                skippedCount = totalSkipped,
-                errorMessage = "Bukan module VVIP atau plugin AxManager. Hanya keduanya yang bisa dipasang di sini."
-            )
-        }
-        allCandidates.clear()
-        allCandidates.addAll(allowed)
+        val combinedLabel = if (labels.size == 1) labels.first() else "${labels.size} paket dipilih"
         return if (allCandidates.isEmpty()) {
             ShellLoadResult(
                 sourceLabel = combinedLabel,
                 isZipArchive = anyZip,
                 candidates = emptyList(),
                 skippedCount = totalSkipped,
-                errorMessage = if (anyZip) {
-                    "Tidak ditemukan file .sh yang valid di dalam arsip ZIP."
-                } else {
-                    "File yang dipilih tidak valid atau kosong."
-                }
+                errorMessage = "Ditolak: Hanya mendukung paket .zip Module VVIP atau Plugin AxManager."
             )
         } else {
             ShellLoadResult(
@@ -108,75 +90,29 @@ object ShellPackageLoader {
         return if (looksLikeZip) {
             parseZipBytes(fileName, rawBytes)
         } else {
-            parseSingleShellBytes(fileName, rawBytes)
-        }
-    }
-
-    private fun parseSingleShellBytes(fileName: String, rawBytes: ByteArray): ShellLoadResult {
-        if (rawBytes.size > MAX_SINGLE_SCRIPT_BYTES) {
-            return ShellLoadResult(
+            ShellLoadResult(
                 sourceLabel = fileName,
                 isZipArchive = false,
                 candidates = emptyList(),
-                errorMessage = "Ukuran $fileName melebihi batas 512 KB."
+                errorMessage = "Hanya mendukung paket .zip untuk Module VVIP dan Plugin AxManager."
             )
-        }
-        val text = rawBytes.toString(Charsets.UTF_8)
-        val normalizedFileName = sanitizeFileName(fileName)
-        val displayName = prettifyScriptName(normalizedFileName)
-        val candidate = LoadedShellCandidate(
-            id = "single:$normalizedFileName:${System.nanoTime()}",
-            name = displayName,
-            fileName = normalizedFileName,
-            sourcePath = fileName,
-            content = text,
-            category = inferCategory(normalizedFileName, text)
-        )
-        return ShellLoadResult(
-            sourceLabel = fileName,
-            isZipArchive = false,
-            candidates = listOf(candidate)
-        )
-    }
-
-    /** Baca module.prop di dalam ZIP lalu tentukan: plugin AxManager, module VVIP, atau bukan keduanya. */
-    private fun detectArchiveCategory(archiveName: String, zipBytes: ByteArray): ScriptCategory? {
-        var prop = ""
-        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory && entry.name.substringAfterLast('/') == "module.prop") {
-                    prop = readBounded(zis, 64 * 1024).toString(Charsets.UTF_8)
-                    break
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
-        }
-        val lowerProp = prop.lowercase()
-        return when {
-            lowerProp.contains("vvip") || archiveName.lowercase().contains("vvip") -> ScriptCategory.VVIP
-            lowerProp.contains("axeronplugin") -> ScriptCategory.PLUGIN
-            else -> null
         }
     }
 
     private fun parseZipBytes(archiveName: String, zipBytes: ByteArray): ShellLoadResult {
-        val archiveCategory = detectArchiveCategory(archiveName, zipBytes)
-        val candidates = mutableListOf<LoadedShellCandidate>()
-        var skipped = 0
+        var propText = ""
+        val cleanEntries = mutableMapOf<String, ByteArray>()
         var totalExtracted = 0
+        var skipped = 0
 
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
-                val entryName = entry.name
-                val simpleName = entryName.substringAfterLast('/')
-
+                val rawName = entry.name.replace('\\', '/')
                 if (entry.isDirectory ||
-                    entryName.startsWith("__MACOSX/") ||
-                    simpleName.startsWith("._") ||
-                    !simpleName.lowercase().endsWith(".sh")
+                    rawName.startsWith("__MACOSX/") ||
+                    rawName.contains("..") ||
+                    rawName.substringAfterLast('/').startsWith("._")
                 ) {
                     if (!entry.isDirectory) skipped++
                     zis.closeEntry()
@@ -184,60 +120,149 @@ object ShellPackageLoader {
                     continue
                 }
 
-                if (candidates.size >= MAX_SCRIPTS_PER_ARCHIVE) {
-                    skipped++
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                    continue
-                }
-
-                val entryBytes = readBounded(zis, MAX_SINGLE_SCRIPT_BYTES + 1)
-                if (entryBytes.isEmpty() || entryBytes.size > MAX_SINGLE_SCRIPT_BYTES) {
-                    skipped++
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                    continue
-                }
-
-                totalExtracted += entryBytes.size
+                val bytes = readBounded(zis, MAX_TOTAL_EXTRACTED_BYTES)
+                totalExtracted += bytes.size
                 if (totalExtracted > MAX_TOTAL_EXTRACTED_BYTES) {
-                    break
+                    return ShellLoadResult(
+                        sourceLabel = archiveName,
+                        isZipArchive = true,
+                        candidates = emptyList(),
+                        errorMessage = "Ukuran paket $archiveName melebihi batas 8 MB."
+                    )
                 }
 
-                val content = entryBytes.toString(Charsets.UTF_8)
-                val safeFileName = sanitizeFileName(simpleName)
-                candidates.add(
-                    LoadedShellCandidate(
-                        id = "zip:$entryName:${candidates.size}",
-                        name = prettifyScriptName(safeFileName),
-                        fileName = safeFileName,
-                        sourcePath = entryName.replace("..", ""),
-                        content = content,
-                        category = archiveCategory ?: inferCategory(safeFileName, content)
-                    )
-                )
-
+                cleanEntries[rawName] = bytes
+                if (rawName.substringAfterLast('/') == "module.prop") {
+                    propText = bytes.toString(Charsets.UTF_8)
+                }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
         }
 
-        return if (candidates.isEmpty()) {
-            ShellLoadResult(
+        // Hapus prefix folder root tunggal jika arsip dibungkus di dalam satu subfolder
+        val normalizedEntries = stripCommonRootDir(cleanEntries)
+
+        val props = propText.lines().mapNotNull { line ->
+            val eq = line.indexOf('=')
+            if (eq <= 0) null else line.substring(0, eq).trim() to line.substring(eq + 1).trim()
+        }.toMap()
+
+        val lowerProp = propText.lowercase()
+        val lowerArchive = archiveName.lowercase()
+        val category = when {
+            lowerProp.contains("vvip") || lowerArchive.contains("vvip") -> ScriptCategory.VVIP
+            lowerProp.contains("axeronplugin") || lowerProp.contains("axmanager") || lowerArchive.contains("axmanager") -> ScriptCategory.PLUGIN
+            else -> return ShellLoadResult(
                 sourceLabel = archiveName,
                 isZipArchive = true,
                 candidates = emptyList(),
-                skippedCount = skipped,
-                errorMessage = "Tidak ada file .sh ditemukan di dalam $archiveName."
-            )
-        } else {
-            ShellLoadResult(
-                sourceLabel = archiveName,
-                isZipArchive = true,
-                candidates = candidates,
-                skippedCount = skipped
+                errorMessage = "Ditolak: $archiveName bukan Module VVIP atau Plugin dari AxManager."
             )
         }
+
+        val hasRunnableScript = normalizedEntries.keys.any {
+            it == "service.sh" || it == "action.sh" || it == "post-fs-data.sh" || it.endsWith(".sh")
+        }
+        if (!hasRunnableScript) {
+            return ShellLoadResult(
+                sourceLabel = archiveName,
+                isZipArchive = true,
+                candidates = emptyList(),
+                errorMessage = "Tidak ditemukan skrip eksekusi di dalam $archiveName."
+            )
+        }
+
+        val rawId = props["id"]?.takeIf { it.isNotBlank() }
+            ?: archiveName.removeSuffix(".zip").removeSuffix(".ZIP")
+        val safeId = rawId.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_').ifEmpty { "mizzx_module" }
+        val displayName = props["name"]?.takeIf { it.isNotBlank() }
+            ?: prettifyScriptName(safeId)
+        val versionSuffix = props["version"]?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+
+        // Kemas ulang arsip bersih agar bisa diekstrak utuh beserta subfolder (scripts/, dll.) saat dijalankan
+        val repackedB64 = repackCleanZipBase64(normalizedEntries)
+
+        val runnerScript = buildString {
+            appendLine("#!/system/bin/sh")
+            appendLine("# Paket: $displayName$versionSuffix")
+            appendLine("MODID=\"$safeId\"")
+            appendLine("MODDIR=\"/data/local/tmp/mizzx_modules/\$MODID\"")
+            appendLine("MODPATH=\"\$MODDIR\"")
+            appendLine("export MODDIR MODPATH AXERON=true")
+            appendLine("ui_print() { echo \"\$@\"; }")
+            appendLine("abort() { echo \"[ERROR] \$@\" >&2; exit 1; }")
+            appendLine("set_perm() { chmod \"\$4\" \"\$1\" 2>/dev/null || true; }")
+            appendLine("set_perm_recursive() { chmod -R \"\$5\" \"\$1\" 2>/dev/null || true; }")
+            appendLine("mkdir -p \"\$MODDIR\"")
+            appendLine("cat << 'EOF_MIZZX_ZIP' | base64 -d > \"\$MODDIR/bundle.zip\"")
+            appendLine(repackedB64)
+            appendLine("EOF_MIZZX_ZIP")
+            appendLine("unzip -oq \"\$MODDIR/bundle.zip\" -d \"\$MODDIR\"")
+            appendLine("rm -f \"\$MODDIR/bundle.zip\"")
+            appendLine("chmod -R 0755 \"\$MODDIR\"")
+            appendLine("cd \"\$MODDIR\" || exit 1")
+            appendLine("RAN=0")
+            appendLine("for entry in action.sh service.sh post-fs-data.sh; do")
+            appendLine("  if [ -f \"\$MODDIR/\$entry\" ]; then")
+            appendLine("    echo \"[Mizzx] Menjalankan \$entry...\"")
+            appendLine("    sh \"\$MODDIR/\$entry\"")
+            appendLine("    RAN=1")
+            appendLine("  fi")
+            appendLine("done")
+            appendLine("if [ \"\$RAN\" -eq 0 ]; then")
+            appendLine("  for alt in \"\$MODDIR\"/*.sh \"\$MODDIR\"/scripts/*.sh; do")
+            appendLine("    [ -f \"\$alt\" ] || continue")
+            appendLine("    case \"\$(basename \"\$alt\")\" in customize.sh|uninstall.sh) continue ;; esac")
+            appendLine("    echo \"[Mizzx] Menjalankan \$(basename \"\$alt\") start...\"")
+            appendLine("    sh \"\$alt\" start")
+            appendLine("    RAN=1")
+            appendLine("    break")
+            appendLine("  done")
+            appendLine("fi")
+            appendLine("if [ \"\$RAN\" -eq 0 ] && [ -f \"\$MODDIR/customize.sh\" ]; then")
+            appendLine("  echo \"[Mizzx] Menjalankan instalasi customize.sh...\"")
+            appendLine("  sh \"\$MODDIR/customize.sh\"")
+            appendLine("fi")
+        }
+
+        val candidate = LoadedShellCandidate(
+            id = "pkg:$safeId:${System.nanoTime()}",
+            name = "$displayName$versionSuffix",
+            fileName = "$safeId.sh",
+            sourcePath = archiveName,
+            content = runnerScript,
+            category = category
+        )
+
+        return ShellLoadResult(
+            sourceLabel = archiveName,
+            isZipArchive = true,
+            candidates = listOf(candidate),
+            skippedCount = skipped
+        )
+    }
+
+    private fun stripCommonRootDir(entries: Map<String, ByteArray>): Map<String, ByteArray> {
+        if (entries.isEmpty()) return entries
+        val firstSegments = entries.keys.map { it.substringBefore('/', "") }.toSet()
+        if (firstSegments.size == 1 && firstSegments.first().isNotEmpty() && !entries.containsKey("module.prop")) {
+            val prefix = firstSegments.first() + "/"
+            return entries.mapKeys { it.key.removePrefix(prefix) }.filterKeys { it.isNotEmpty() }
+        }
+        return entries
+    }
+
+    private fun repackCleanZipBase64(entries: Map<String, ByteArray>): String {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for ((path, data) in entries) {
+                zos.putNextEntry(ZipEntry(path))
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        return Base64.encodeToString(baos.toByteArray(), Base64.DEFAULT).trim()
     }
 
     private fun startsWithZipMagic(bytes: ByteArray): Boolean {
@@ -262,14 +287,6 @@ object ShellPackageLoader {
         return out.toByteArray()
     }
 
-    private fun sanitizeFileName(raw: String): String {
-        val base = raw.substringAfterLast('/').substringAfterLast('\\')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trim('_')
-            .ifEmpty { "script" }
-        return if (base.lowercase().endsWith(".sh")) base else "$base.sh"
-    }
-
     private fun prettifyScriptName(fileName: String): String {
         return fileName.removeSuffix(".sh")
             .removeSuffix(".SH")
@@ -277,20 +294,7 @@ object ShellPackageLoader {
             .replace('-', ' ')
             .trim()
             .replaceFirstChar { it.uppercase() }
-            .ifEmpty { "Skrip Shell" }
-    }
-
-    private fun inferCategory(fileName: String, content: String): ScriptCategory {
-        val lower = (fileName + "\n" + content.take(600)).lowercase()
-        return when {
-            fileName.lowercase().contains("vvip") -> ScriptCategory.VVIP
-            lower.contains("axeronplugin") -> ScriptCategory.PLUGIN
-            lower.contains("pm ") || lower.contains("package") || lower.contains("trim-caches") || lower.contains("appops") ->
-                ScriptCategory.PACKAGES
-            lower.contains("dumpsys") || lower.contains("shizuku") || lower.contains("getprop") || lower.contains("set-inactive") ->
-                ScriptCategory.SYSTEM
-            else -> ScriptCategory.CUSTOM
-        }
+            .ifEmpty { "Module" }
     }
 
     private fun resolveFileName(resolver: ContentResolver, uri: Uri): String? {
