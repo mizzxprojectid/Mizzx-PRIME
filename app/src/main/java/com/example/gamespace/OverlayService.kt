@@ -465,4 +465,725 @@ class OverlayService : Service() {
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
         )
-        val dpiScroll = HorizontalS
+        val dpiScroll = HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(dpiChips)
+        }
+        dpiBar.addView(dpiScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        bodyCol.addView(dpiBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+
+        // Bagian Terminal Mini (terlipat secara default)
+        val termBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        termBoxView = termBox
+
+        val outTv = TextView(ctx).apply {
+            setTextColor(Color.parseColor("#F0ECED"))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(false)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        outputText = outTv
+        val scroll = ScrollView(ctx).apply {
+            background = roundedBg(FIELD_BG, 7, Color.argb(65, 255, 255, 255))
+            addView(outTv)
+        }
+        outputScroll = scroll
+        termBox.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
+
+        val edit = EditText(ctx).apply {
+            hint = "shell > perintah"
+            setHintTextColor(MUTED)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
+                v.onTouchEvent(ev)
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    submitCommand()
+                    true
+                } else false
+            }
+        }
+        input = edit
+        termBox.addView(edit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+
+        val termBtns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        termBtns.addView(chip("Run") { submitCommand() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        termBtns.addView(chip(".sh") { pickScript() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
+        termBtns.addView(chip("Stop") { stopRunning() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
+        termBtns.addView(chip("Clear") { output.setLength(0); outputText?.text = ""; statusLine?.text = "Siap" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
+        termBox.addView(termBtns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+
+        bodyCol.addView(termBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        // Baris status ringkas di bawah sidebar
+        val statusTv = TextView(ctx).apply {
+            setTextColor(CYAN)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            text = "Siap"
+            setPadding(0, dp(6), 0, 0)
+        }
+        statusLine = statusTv
+        bodyCol.addView(statusTv)
+
+        bodyScroll.addView(bodyCol)
+        panelView.addView(bodyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBodyHeight).apply { topMargin = dp(4) })
+
+        panel = panelView
+        rootView.addView(panelView)
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = dp(72)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
+        params = lp
+
+        // Gesture bilah tepi: ketuk / geser ke dalam untuk buka; geser vertikal / lempar sisi untuk auto-snap
+        handle.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+            private var moved = false
+
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                val p = params ?: return false
+                val screenW = resources.displayMetrics.widthPixels
+                val screenH = resources.displayMetrics.heightPixels
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = p.x; startY = p.y
+                        touchX = e.rawX; touchY = e.rawY
+                        moved = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - touchX).roundToInt()
+                        val dy = (e.rawY - touchY).roundToInt()
+                        if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                        p.x = (startX + dx).coerceIn(0, (screenW - dp(22)).coerceAtLeast(0))
+                        p.y = (startY + dy).coerceIn(dp(12), (screenH - dp(84)).coerceAtLeast(dp(24)))
+                        runCatching { wm.updateViewLayout(rootView, p) }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = e.rawX - touchX
+                        val dy = e.rawY - touchY
+                        val swipedInward = (!isDockedRight && dx > dp(24) && abs(dx) > abs(dy)) ||
+                            (isDockedRight && dx < -dp(24) && abs(dx) > abs(dy))
+                        if (!moved || swipedInward) {
+                            setPanelOpen(true)
+                        } else {
+                            isDockedRight = e.rawX > (screenW / 2f)
+                            snapToEdge(expanded = false)
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        // Gesture header sidebar: geser vertikal atau geser keluar ke tepi untuk melipat kembali
+        headerRow.setOnTouchListener(object : View.OnTouchListener {
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                val p = params ?: return false
+                val screenH = resources.displayMetrics.heightPixels
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startY = p.y
+                        touchX = e.rawX; touchY = e.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = (e.rawY - touchY).roundToInt()
+                        p.y = (startY + dy).coerceIn(dp(8), (screenH - dp(120)).coerceAtLeast(dp(24)))
+                        runCatching { wm.updateViewLayout(rootView, p) }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = e.rawX - touchX
+                        val dy = e.rawY - touchY
+                        val swipedOutward = (!isDockedRight && dx < -dp(32) && abs(dx) > abs(dy)) ||
+                            (isDockedRight && dx > dp(32) && abs(dx) > abs(dy))
+                        if (swipedOutward) {
+                            setPanelOpen(false)
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        root = rootView
+        wm.addView(rootView, lp)
+    }
+
+    private fun snapToEdge(expanded: Boolean) {
+        val lp = params ?: return
+        val r = root ?: return
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val targetW = if (expanded) dp(248).coerceAtMost(screenW - dp(24)) else dp(22)
+
+        r.background = buildEdgeSurfaceBg(expanded)
+        toggleBtn?.text = if (isDockedRight) "›" else "‹"
+        lp.width = if (expanded) targetW else WindowManager.LayoutParams.WRAP_CONTENT
+        lp.x = if (isDockedRight) (screenW - targetW).coerceAtLeast(0) else 0
+        lp.y = lp.y.coerceIn(dp(8), (screenH - dp(84)).coerceAtLeast(dp(24)))
+        runCatching { wm.updateViewLayout(r, lp) }
+    }
+
+    private fun setPanelOpen(open: Boolean) {
+        panelOpen = open
+        edgeHandleView?.visibility = if (open) View.GONE else View.VISIBLE
+        panel?.visibility = if (open) View.VISIBLE else View.GONE
+        val lp = params ?: return
+        if (!open) {
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        snapToEdge(expanded = open)
+    }
+
+    private fun setWindowFocusable(focusable: Boolean) {
+        val lp = params ?: return
+        lp.flags = if (focusable) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { root?.let { wm.updateViewLayout(it, lp) } }
+    }
+
+    private fun hideKeyboard() {
+        val e = input ?: return
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(e.windowToken, 0)
+        e.clearFocus()
+    }
+
+    private fun submitCommand() {
+        val cmd = input?.text?.toString()?.trim().orEmpty()
+        if (cmd.isEmpty()) return
+        input?.setText("")
+        hideKeyboard()
+        setWindowFocusable(false)
+        runCommand(cmd)
+    }
+
+    private fun appendOutput(text: String) {
+        output.append(text)
+        if (output.length > MAX_OUTPUT_CHARS) output.delete(0, output.length - MAX_OUTPUT_CHARS)
+        outputText?.text = output.toString()
+        val lastLine = text.trim().lineSequence().lastOrNull { it.isNotBlank() }
+        if (!lastLine.isNullOrBlank()) {
+            statusLine?.text = lastLine
+        }
+        outputScroll?.post { outputScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private suspend fun collectToOutput(flow: Flow<ShellStreamEvent>) {
+        flow.collect { ev ->
+            when (ev) {
+                is ShellStreamEvent.Stdout -> appendOutput(ev.text)
+                is ShellStreamEvent.Stderr -> appendOutput(ev.text)
+                is ShellStreamEvent.Info -> appendOutput(ev.text + "\n")
+                is ShellStreamEvent.Completed -> appendOutput("[exit ${ev.exitCode}]\n")
+            }
+        }
+    }
+
+    private fun runCommand(cmd: String) {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        appendOutput("\$ $cmd\n")
+        runJob = scope.launch {
+            try {
+                collectToOutput(sh.runCommand(cmd))
+            } catch (c: CancellationException) {
+                appendOutput("[dihentikan]\n")
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            }
+        }
+    }
+
+    private fun runScriptFiles(paths: List<String>) {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        runJob = scope.launch {
+            try {
+                for (path in paths) {
+                    val file = File(path)
+                    val content = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
+                    if (content == null) {
+                        appendOutput("Gagal membaca ${file.name}\n")
+                        continue
+                    }
+                    appendOutput("▶ Pasang & jalankan ${file.name}\n")
+                    collectToOutput(sh.runScript(content))
+                    withContext(Dispatchers.IO) { runCatching { file.delete() } }
+                }
+            } catch (c: CancellationException) {
+                appendOutput("[dihentikan]\n")
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            }
+        }
+    }
+
+    private fun stopRunning() {
+        if (runJob?.isActive == true) runJob?.cancel() else appendOutput("Tidak ada proses yang berjalan.\n")
+    }
+
+    private fun pickScript() {
+        val i = Intent(this, ScriptPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(i) }.onFailure {
+            appendOutput("Tidak bisa membuka pemilih file: ${it.message}\n")
+        }
+    }
+
+    // ---------- Pemantauan FPS / CPU / GPU / RAM / PING ----------
+
+    private fun isSystemOrLauncher(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return true
+        return pkg == packageName ||
+            pkg == "com.android.systemui" ||
+            pkg.contains("launcher", ignoreCase = true) ||
+            pkg.contains("home", ignoreCase = true)
+    }
+
+    private fun startMonitoring() {
+        val sh = OverlayShell(applicationContext)
+        shell = sh
+        if (!sh.isPrivileged()) {
+            appendOutput(
+                "Shizuku belum aktif: shell berjalan dengan hak terbatas. " +
+                    "CPU/GPU dan FPS game mungkin tidak terbaca.\n"
+            )
+        }
+
+        val monitor = FpsMonitor(applicationContext, null, sh.shizuku).also { it.start() }
+        fpsMonitor = monitor
+        fpsJob = scope.launch {
+            monitor.metrics.collect { m: FpsMetrics ->
+                fps = m.fps
+                fpsSource = m.sourceLabel
+                renderStats()
+            }
+        }
+
+        statsJob = scope.launch {
+            val gameManager = GameSpaceManager(applicationContext)
+            while (isActive) {
+                val fg = withContext(Dispatchers.IO) { runCatching { gameManager.detectForegroundPackage() }.getOrNull() }
+                if (!isSystemOrLauncher(fg)) {
+                    detectedGamePkg = fg
+                }
+                if (!gamePkg.isNullOrBlank()) {
+                    val isExited = !fg.isNullOrBlank() && fg != gamePkg && !isSystemOrLauncher(fg)
+                    withContext(Dispatchers.Main) {
+                        root?.visibility = if (isExited) View.GONE else View.VISIBLE
+                    }
+                }
+
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching { sh.readStdout(OverlayStatsReader.STATS_COMMAND) }.getOrDefault("")
+                }
+                val reading = statsReader.parse(raw)
+                cpu = reading.cpuPercent ?: cpu
+                gpu = reading.gpuPercent
+                if (config.showPing) {
+                    pingMs = withContext(Dispatchers.IO) { measurePingMs() }
+                }
+                readBattery()
+                config = PrimeStore.loadOverlayConfig(this@OverlayService)
+                onSample()
+                renderStats()
+                delay(2_000L)
+            }
+        }
+    }
+
+    private fun readBattery() {
+        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+        tempC = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+        val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        batteryPct = if (level >= 0) level * 100 / scale else 0
+        charging = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) > 0
+        if (tempC > maxTempC) maxTempC = tempC
+    }
+
+    /** Dipanggil tiap 2 detik: catat data sesi + grafik dan evaluasi peringatan. */
+    private fun onSample() {
+        val systemFps = if (fpsSource != "UI") fps else 0
+        if (systemFps > 0) fpsSamples.add(systemFps)
+        PrimeLive.push(LiveSample(systemFps, cpu, tempC))
+
+        lowFpsStreak = if (systemFps in 1..29) lowFpsStreak + 1 else 0
+
+        val primaryAlert = when {
+            tempC >= HOT_TEMP_C -> "⚠ Suhu ${"%.1f".format(tempC)}°C tinggi, coba Hemat"
+            !charging && batteryPct in 1..LOW_BATTERY -> "⚠ Baterai tinggal $batteryPct%"
+            lowFpsStreak >= 3 -> "⚠ FPS rendah ($systemFps)"
+            else -> null
+        }
+
+        alertText?.apply {
+            if (primaryAlert == null) visibility = View.GONE else {
+                text = primaryAlert
+                visibility = View.VISIBLE
+            }
+        }
+        val now = System.currentTimeMillis()
+        if (tempC >= HOT_TEMP_C && now - lastHotToast > 120_000L) {
+            lastHotToast = now
+            Toast.makeText(this, "Suhu perangkat ${"%.1f".format(tempC)}°C. Pertimbangkan profil Hemat.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun renderStats() {
+        val mi = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(mi)
+        val ramGb = mi.availMem / 1_073_741_824.0
+
+        val accent = when {
+            tempC >= HOT_TEMP_C -> RED
+            fps in 1..29 -> GOLD
+            else -> GREEN
+        }
+        (edgeAccentBar?.background as? GradientDrawable)?.setColor(accent)
+        edgeMiniFpsText?.apply {
+            text = if (fps > 0) "$fps" else "⚡"
+            setTextColor(accent)
+        }
+
+        val primaryItems = ArrayList<String>()
+        if (config.showFps) primaryItems += "FPS ${if (fps > 0) "$fps" else "--"}"
+        if (config.showCpu) primaryItems += "CPU ${cpu?.let { "$it%" } ?: "--"}"
+        if (config.showRam) primaryItems += "RAM ${"%.1f".format(ramGb)}G"
+
+        val secondaryItems = ArrayList<String>()
+        if (config.showGpu) secondaryItems += "GPU ${gpu?.let { "$it%" } ?: "--"}"
+        if (config.showTemp) secondaryItems += "${"%.1f".format(tempC)}°C"
+        if (config.showBattery) secondaryItems += "BAT $batteryPct%"
+        if (config.showPing) secondaryItems += "PING ${pingMs?.let { "${it}ms" } ?: "--"}"
+
+        statsText?.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat().coerceIn(9.5f, 12.5f)))
+            setTextColor(accent)
+            text = if (primaryItems.isEmpty()) "GAME PRIME" else primaryItems.joinToString(" • ")
+        }
+        subStatsText?.apply {
+            visibility = if (secondaryItems.isEmpty()) View.GONE else View.VISIBLE
+            text = secondaryItems.joinToString(" • ")
+        }
+
+        val bgAlpha = (config.opacityPercent * 255 / 100).coerceIn(130, 245)
+        root?.background?.alpha = bgAlpha
+    }
+
+    // ---------- Tombol cepat ----------
+
+    private fun quickCleanRam() {
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { gameModeOn(this@OverlayService, false, true) } }
+            appendOutput("RAM dibersihkan.\n")
+        }
+    }
+
+    private fun quickScreenshot() {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        val path = "/sdcard/Pictures/GamePrime_${System.currentTimeMillis()}.png"
+        runJob = scope.launch {
+            try {
+                root?.visibility = View.INVISIBLE
+                delay(400)
+                appendOutput("Mengambil screenshot…\n")
+                collectToOutput(sh.runCommand("mkdir -p /sdcard/Pictures; screencap -p $path && echo \"Tersimpan: $path\""))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            } finally {
+                root?.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun quickToggleDnd() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm == null || !nm.isNotificationPolicyAccessGranted) {
+            appendOutput("Akses Jangan Ganggu belum diizinkan.\n")
+            return
+        }
+        val active = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        nm.setInterruptionFilter(
+            if (active) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        )
+        appendOutput(if (active) "Jangan Ganggu dimatikan.\n" else "Jangan Ganggu aktif.\n")
+    }
+
+    private fun quickSaverProfile() {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        if (!sh.isPrivileged()) {
+            appendOutput("Profil Hemat butuh Shizuku aktif.\n")
+            return
+        }
+        appendOutput("▶ Menerapkan profil Hemat Daya…\n")
+        val script = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BATTERY_SAVER, true, null, true)
+        runJob = scope.launch {
+            try {
+                collectToOutput(sh.runScript(script))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            }
+        }
+    }
+
+    // ---------- Keluar dari game ----------
+
+    private fun exitGame() {
+        if (exiting) return
+        val sh = shell ?: return
+        exiting = true
+        scope.launch {
+            val resolvedPkg = gamePkg?.takeIf { it.isNotBlank() }
+                ?: detectedGamePkg?.takeIf { it.isNotBlank() }
+                ?: withContext(Dispatchers.IO) {
+                    runCatching { GameSpaceManager(applicationContext).detectForegroundPackage() }.getOrNull()
+                }?.takeIf { !isSystemOrLauncher(it) }
+
+            if (resolvedPkg.isNullOrBlank()) {
+                exiting = false
+                appendOutput("Paket game belum terdeteksi; kembali ke Game Space.\n")
+                openGameSpace()
+                return@launch
+            }
+
+            if (!Regex("[A-Za-z0-9._]+").matches(resolvedPkg)) {
+                exiting = false
+                appendOutput("Nama paket game tidak valid.\n")
+                return@launch
+            }
+
+            appendOutput("Menutup $resolvedPkg…\n")
+            val privileged = sh.isPrivileged()
+            openGameSpace()
+            try {
+                if (privileged) {
+                    val component = ComponentName(this@OverlayService, GameSpaceMainActivity::class.java)
+                        .flattenToString()
+                    val cmd = "am start -n $component -f 0x34000000 >/dev/null 2>&1; am force-stop $resolvedPkg"
+                    withTimeoutOrNull(4_000L) { sh.runCommand(cmd).collect { } }
+                } else {
+                    delay(700L)
+                    withContext(Dispatchers.IO) {
+                        runCatching { getSystemService(ActivityManager::class.java).killBackgroundProcesses(resolvedPkg) }
+                    }
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                // Tetap lanjut mengakhiri sesi.
+            }
+            stopSelf()
+        }
+    }
+
+    private fun openGameSpace() {
+        val i = Intent(this, GameSpaceMainActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+        runCatching { startActivity(i) }.onFailure {
+            appendOutput("Gagal membuka Game Space: ${it.message}\n")
+        }
+    }
+
+    // ---------- Siklus hidup ----------
+
+    override fun onDestroy() {
+        if (sessionTs > 0L) {
+            val dur = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
+            val avg = if (fpsSamples.isEmpty()) 0 else fpsSamples.average().roundToInt()
+            runCatching { PrimeStore.finishSession(this, sessionTs, dur, avg, maxTempC.roundToInt()) }
+        }
+        runJob?.cancel()
+        statsJob?.cancel()
+        fpsJob?.cancel()
+        fpsMonitor?.stop()
+        fpsMonitor = null
+        val sh = shell
+        shell = null
+        if (sh != null && sessionTs > 0L && sh.isPrivileged()) {
+            val baseRestore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
+            val restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } }
+                sh.dispose()
+            }
+        } else {
+            sh?.dispose()
+        }
+        scope.cancel()
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
+        root?.let { runCatching { wm.removeView(it) } }
+        root = null
+        gameModeOff(this)
+        super.onDestroy()
+    }
+
+    private fun buildCrosshair() {
+        val ch = PrimeStore.loadCrosshairConfig(this)
+        if (!ch.enabled) return
+        val sizePx = dp(ch.sizeDp * 2)
+        val view = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = runCatching { Color.parseColor(ch.colorHex) }.getOrDefault(Color.GREEN)
+                strokeWidth = dp(2).toFloat()
+                style = Paint.Style.STROKE
+            }
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = paint.color
+                style = Paint.Style.FILL
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val r = dp(ch.sizeDp / 2).toFloat()
+                when (ch.style) {
+                    0 -> canvas.drawCircle(cx, cy, dp(3).toFloat(), fillPaint)
+                    2 -> {
+                        canvas.drawCircle(cx, cy, r, paint)
+                        canvas.drawCircle(cx, cy, dp(2).toFloat(), fillPaint)
+                    }
+                    else -> {
+                        val gap = dp(3).toFloat()
+                        canvas.drawLine(cx - r, cy, cx - gap, cy, paint)
+                        canvas.drawLine(cx + gap, cy, cx + r, cy, paint)
+                        canvas.drawLine(cx, cy - r, cx, cy - gap, paint)
+                        canvas.drawLine(cx, cy + gap, cx, cy + r, paint)
+                    }
+                }
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        runCatching {
+            wm.addView(view, lp)
+            crosshairView = view
+        }
+    }
+
+    private fun quickToggleCrosshair() {
+        val current = PrimeStore.loadCrosshairConfig(this)
+        val next = current.copy(enabled = !current.enabled)
+        PrimeStore.saveCrosshairConfig(this, next)
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
+        if (next.enabled) {
+            buildCrosshair()
+            appendOutput("Crosshair aktif.\n")
+        } else {
+            appendOutput("Crosshair mati.\n")
+        }
+    }
+
+    private fun applyLiveDpi(targetWidthDp: Int?) {
+        val sh = shell ?: return
+        if (!sh.isPrivileged()) {
+            appendOutput("Ubah DPI butuh Shizuku aktif.\n")
+            return
+        }
+        if (runJob?.isActive == true) {
+            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
+            return
+        }
+        val cmd = if (targetWidthDp == null) {
+            dpiChangedInOverlay = false
+            "wm density reset && echo 'DPI dikembalikan ke default.'"
+        } else {
+            dpiChangedInOverlay = true
+            "phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1); " +
+                "pw=\$(echo \"\$phys\" | cut -dx -f1); ph=\$(echo \"\$phys\" | cut -dx -f2); " +
+                "short_px=\$pw; if [ \"\$ph\" -lt \"\$pw\" ] 2>/dev/null; then short_px=\$ph; fi; " +
+                "ndpi=\$(( (short_px * 160) / $targetWidthDp )); if [ \"\$ndpi\" -lt 160 ]; then ndpi=160; fi; " +
+                "wm density \"\$ndpi\" && echo \"DPI disetel ke ${targetWidthDp}dp (density \$ndpi).\""
+        }
+        runJob = scope.launch {
+            try {
+                collectToOutput(sh.runCommand(cmd))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+            }
+        }
+    }
+
+    private fun measurePingMs(): Int? = runCatching {
+        val start = android.os.SystemClock.elapsedRealtime()
+        Socket().use { s ->
+            s.connect(InetSocketAddress("1.1.1.1", 53), 1200)
+        }
+        (android.os.SystemClock.elapsedRealtime() - start).toInt().coerceAtLeast(1)
+    }.getOrNull()
+}
