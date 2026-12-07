@@ -49,6 +49,9 @@ interface ShellBridgeDao {
     @Query("UPDATE shell_scripts SET category = 'SYSTEM' WHERE category = 'BREVENT'")
     suspend fun migrateLegacyBreventCategory()
 
+    @Query("DELETE FROM shell_scripts WHERE category NOT IN ('VVIP', 'PLUGIN')")
+    suspend fun deleteNonModuleScripts()
+
     @Query("UPDATE shell_scripts SET autoRunOnConnect = :enabled WHERE id = :id")
     suspend fun setAutoRun(id: Long, enabled: Boolean)
 

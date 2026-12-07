@@ -389,7 +389,8 @@ fun ShellBridgeApp(
                                 viewModel.confirmPendingShellLoad(autoRun, runNow)
                                 if (runNow) navigateTo(TerminalRoute)
                             },
-                            onDismissLoadedShell = viewModel::dismissPendingShellLoad
+                            onDismissLoadedShell = viewModel::dismissPendingShellLoad,
+                            onImportAxManager = viewModel::importAxManagerPlugins
                         )
                     }
 
@@ -524,7 +525,6 @@ fun ShellBridgeApp(
                             onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
                             onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings(context) },
                             onOpenDndSettings = viewModel::openDndSettings,
-                            onRestoreDefaultScripts = viewModel::restoreDefaultScripts,
                             onClearHistory = viewModel::clearHistory,
                             onClearTerminal = {
                                 viewModel.clearTerminal()
