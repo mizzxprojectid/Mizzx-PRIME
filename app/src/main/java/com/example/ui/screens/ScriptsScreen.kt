@@ -169,7 +169,15 @@ fun ScriptsScreen(
 
                 item {
                     OutlinedButton(
-                        onClick = onImportAxManager,
+                        onClick = {
+                            openZipPackagesLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "*/*"
+                                )
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
