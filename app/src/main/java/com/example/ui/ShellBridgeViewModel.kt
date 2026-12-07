@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -115,10 +116,12 @@ private class BoundedOutputCapture {
 }
 
 private val AX_PLUGIN_DIRS = listOf(
+    "/sdcard/Android/media/frb.axeron.manager/plugins",
+    "/sdcard/AxManager/plugins",
+    "/sdcard/Download/AxManager",
+    "/data/local/tmp/axeron/plugins",
     "/data/user/0/frb.axeron.manager/plugins",
-    "/data/user_de/0/frb.axeron.manager/plugins",
-    "/sdcard/Android/data/frb.axeron.manager/files/plugins",
-    "/data/local/tmp/axeron/plugins"
+    "/data/user_de/0/frb.axeron.manager/plugins"
 )
 private const val MAX_CHARS = 256 * 1024
 
@@ -1533,7 +1536,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         autoRunOnConnect: Boolean
     ) {
         viewModelScope.launch {
-            val sanitizedFileName = fileName.trim().ifEmpty { "custom_script.sh" }.let {
+            val sanitizedFileName = fileName.trim().ifEmpty { "module_vvip.sh" }.let {
                 if (it.endsWith(".sh")) it else "$it.sh"
             }
             repository.saveScript(
@@ -1547,7 +1550,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     autoRunOnConnect = autoRunOnConnect
                 )
             )
-            _snackbarEvents.tryEmit("Skrip $sanitizedFileName disimpan.")
+            _snackbarEvents.tryEmit("Module $sanitizedFileName disimpan.")
         }
     }
 
@@ -1560,7 +1563,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     fun deleteScript(script: ShellScriptEntity) {
         viewModelScope.launch {
             repository.deleteScript(script.id)
-            _snackbarEvents.tryEmit("Skrip ${script.fileName} dihapus.")
+            _snackbarEvents.tryEmit("Module ${script.fileName} dihapus.")
         }
     }
 
@@ -1574,23 +1577,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 _snackbarEvents.tryEmit(result.errorMessage)
                 return@launch
             }
-
-            if (!result.isZipArchive && result.candidates.size == 1) {
-                val single = result.candidates.first()
-                repository.saveScript(
-                    ShellScriptEntity(
-                        name = single.name,
-                        fileName = single.fileName,
-                        description = "Dimuat dari ${single.sourcePath}",
-                        category = single.category,
-                        content = single.content,
-                        autoRunOnConnect = false
-                    )
-                )
-                _snackbarEvents.tryEmit("Berhasil memuat skrip ${single.fileName}")
-            } else {
-                _pendingShellLoad.value = result
-            }
+            _pendingShellLoad.value = result
         }
     }
 
@@ -1627,7 +1614,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 val entity = ShellScriptEntity(
                     name = candidate.name,
                     fileName = candidate.fileName,
-                    description = "Dimuat dari ${current.sourceLabel} (${candidate.sourcePath})",
+                    description = "Dipasang dari ${current.sourceLabel} (${candidate.sourcePath})",
                     category = candidate.category,
                     content = candidate.content,
                     autoRunOnConnect = autoRun
@@ -1635,7 +1622,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 val insertedId = repository.saveScript(entity)
                 savedEntities.add(entity.copy(id = insertedId))
             }
-            _snackbarEvents.tryEmit("${savedEntities.size} skrip .sh berhasil dimuat dari ${current.sourceLabel}")
+            _snackbarEvents.tryEmit("${savedEntities.size} module/plugin berhasil dipasang dari ${current.sourceLabel}")
 
             if (runNow && savedEntities.isNotEmpty() && !_isExecuting.value) {
                 runAutoRunQueueInternal(savedEntities, isAuto = false)
@@ -1644,8 +1631,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Jalankan perintah lewat libaxsh.so milik AxManager dari proses aplikasi ini,
-     * supaya AxManager mengenali GAME PRIME sebagai pemanggil (izin per aplikasi).
+     * Jalankan perintah lewat libaxsh.so milik AxManager (jika diizinkan SELinux/Android).
      */
     private suspend fun runViaAxsh(command: String): Pair<Int, String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -1656,18 +1642,22 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             val proc = ProcessBuilder(axsh.path, "-c", command).redirectErrorStream(true).start()
             val out = StringBuilder()
             val reader = thread { proc.inputStream.bufferedReader().forEachLine { out.appendLine(it) } }
-            if (!proc.waitFor(90, TimeUnit.SECONDS)) {
-                proc.destroyForcibly()
-                return@runCatching -2 to "Waktu habis menunggu AxManager."
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (!proc.waitFor(30, TimeUnit.SECONDS)) {
+                    proc.destroyForcibly()
+                    return@runCatching -2 to "Waktu habis menunggu AxManager."
+                }
+            } else {
+                proc.waitFor()
             }
             reader.join(2000)
             proc.exitValue() to out.toString()
-        }.getOrElse { -1 to (it.message ?: "AxManager tidak bisa dihubungi.") }
+        }.getOrElse { -1 to (it.message ?: "AxManager tidak bisa dieksekusi langsung.") }
     }
 
     /**
-     * Ambil daftar plugin yang sudah terpasang di aplikasi AxManager (frb.axeron.manager)
-     * lewat shell ADB/Shizuku, lalu tampilkan sebagai pratinjau untuk dipasang ke sini.
+     * Ambil daftar plugin yang sudah terpasang di AxManager (frb.axeron.manager),
+     * atau arahkan ke pemasangan file .zip jika direktori privat dibatasi SELinux non-root.
      */
     fun importAxManagerPlugins() {
         viewModelScope.launch {
@@ -1680,8 +1670,10 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 "[ -f \"\${d}module.prop\" ] || continue; " +
                 "echo \"@@PLUGIN|\${d%/}|\$([ -f \"\${d}disable\" ] && echo off || echo on)|\$([ -f \"\${d}action.sh\" ] && echo action || echo none)\"; " +
                 "cat \"\${d}module.prop\"; echo; echo @@END; done; done"
-            _snackbarEvents.tryEmit("Menghubungi AxManager… setujui izin GAME PRIME jika muncul dialog.")
-            var (_, out) = runViaAxsh(cmd)
+
+            val (axCode, axOut) = runViaAxsh(cmd)
+            var out = axOut
+
             if (!out.contains("@@PLUGIN|")) {
                 if (out.contains("permission required", ignoreCase = true)) {
                     _snackbarEvents.tryEmit("AxManager belum mengizinkan GAME PRIME. Buka AxManager, izinkan aplikasi ini, lalu coba lagi.")
@@ -1689,19 +1681,26 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 val (idCode, idOut) = executeSingleCommandString("id -u")
                 if (idCode != 0 || idOut.isBlank()) {
-                    _snackbarEvents.tryEmit("AxManager tidak merespons dan ADB/Shizuku belum terhubung. Aktifkan server AxManager, lalu coba lagi.")
+                    _snackbarEvents.tryEmit("Shizuku / Wireless ADB belum aktif. Aktifkan di tab Home terlebih dahulu.")
                     return@launch
                 }
                 out = executeSingleCommandString(cmd).second
             }
+
             if (!out.contains("@@PLUGIN|")) {
-                val (_, diag) = executeSingleCommandString(
-                    "for b in $bases; do echo \"== \$b\"; ls -ld \"\$b\" 2>&1 | head -n 2; ls \"\$b\" 2>&1 | head -n 5; done; " +
-                        "echo \"== uid: \$(id)\"; pm path frb.axeron.manager 2>&1 | head -n 1"
+                appendTerminalLine("=== Info Impor Plugin AxManager ===", TerminalLine.Kind.INFO)
+                if (axCode != 0 && axOut.isNotBlank()) {
+                    appendTerminalLine("AxManager Bridge: ${axOut.trim()}", TerminalLine.Kind.STDERR)
+                }
+                appendTerminalLine(
+                    "Direktori internal /data/user/0/frb.axeron.manager/plugins dikunci oleh sandbox Android (non-root).",
+                    TerminalLine.Kind.INFO
                 )
-                appendTerminalLine("=== Diagnosa plugin AxManager ===", TerminalLine.Kind.INFO)
-                diag.lines().filter { it.isNotBlank() }.forEach { appendTerminalLine(it, TerminalLine.Kind.STDERR) }
-                _snackbarEvents.tryEmit("Plugin AxManager tidak terbaca. Lihat alasannya di tab Terminal.")
+                appendTerminalLine(
+                    "Solusi: Tekan tombol 'Pasang' di kanan atas lalu pilih file .zip plugin AxManager dari penyimpanan.",
+                    TerminalLine.Kind.INFO
+                )
+                _snackbarEvents.tryEmit("Folder privat AxManager terkunci (non-root). Tekan 'Pasang' untuk memilih file .zip plugin.")
                 return@launch
             }
 
@@ -1761,8 +1760,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
             if (candidates.isEmpty()) {
                 _snackbarEvents.tryEmit(
-                    if (skipped > 0) "Semua plugin AxManager sudah ada di daftar."
-                    else "Tidak ada plugin yang valid di AxManager."
+                    if (skipped > 0) "Semua plugin AxManager sudah terpasang di daftar."
+                    else "Tidak ada plugin valid yang ditemukan di AxManager."
                 )
                 return@launch
             }
