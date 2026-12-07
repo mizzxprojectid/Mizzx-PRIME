@@ -301,11 +301,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FreeFireThermalStatus())
 
         viewModelScope.launch {
-            repository.seedDefaultScriptsIfEmpty()
-            if (preferencesManager.shouldSeedSystemPerformanceScripts()) {
-                repository.ensureSystemPerformanceScripts()
-                preferencesManager.markSystemPerformanceScriptsSeeded()
-            }
+            repository.purgeNonModuleScripts()
             refreshFreeFireGames(application)
         }
 
@@ -1643,17 +1639,6 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             repository.clearLogs()
             _snackbarEvents.tryEmit("Riwayat eksekusi dibersihkan.")
-        }
-    }
-
-    fun restoreDefaultScripts() {
-        viewModelScope.launch {
-            val restored = repository.restoreDefaultScripts()
-            if (restored > 0) {
-                _snackbarEvents.tryEmit("$restored skrip bawaan berhasil dipulihkan.")
-            } else {
-                _snackbarEvents.tryEmit("Semua skrip bawaan sudah tersedia.")
-            }
         }
     }
 

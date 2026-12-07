@@ -524,7 +524,6 @@ fun ShellBridgeApp(
                             onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
                             onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings(context) },
                             onOpenDndSettings = viewModel::openDndSettings,
-                            onRestoreDefaultScripts = viewModel::restoreDefaultScripts,
                             onClearHistory = viewModel::clearHistory,
                             onClearTerminal = {
                                 viewModel.clearTerminal()

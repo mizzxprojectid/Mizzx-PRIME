@@ -7,7 +7,8 @@ enum class ScriptCategory(val label: String) {
     PACKAGES("Paket"),
     SYSTEM("Sistem"),
     CUSTOM("Kustom"),
-    VVIP("VVIP")
+    VVIP("Module VVIP"),
+    PLUGIN("Plugin AxManager")
 }
 
 @Entity(tableName = "shell_scripts")

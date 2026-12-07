@@ -62,6 +62,20 @@ object ShellPackageLoader {
         }
 
         val combinedLabel = if (labels.size == 1) labels.first() else "${labels.size} file dipilih"
+        val allowed = allCandidates.filter {
+            it.category == ScriptCategory.VVIP || it.category == ScriptCategory.PLUGIN
+        }
+        if (allCandidates.isNotEmpty() && allowed.isEmpty()) {
+            return ShellLoadResult(
+                sourceLabel = combinedLabel,
+                isZipArchive = anyZip,
+                candidates = emptyList(),
+                skippedCount = totalSkipped,
+                errorMessage = "Bukan module VVIP atau plugin AxManager. Hanya keduanya yang bisa dipasang di sini."
+            )
+        }
+        allCandidates.clear()
+        allCandidates.addAll(allowed)
         return if (allCandidates.isEmpty()) {
             ShellLoadResult(
                 sourceLabel = combinedLabel,
@@ -125,7 +139,30 @@ object ShellPackageLoader {
         )
     }
 
+    /** Baca module.prop di dalam ZIP lalu tentukan: plugin AxManager, module VVIP, atau bukan keduanya. */
+    private fun detectArchiveCategory(archiveName: String, zipBytes: ByteArray): ScriptCategory? {
+        var prop = ""
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory && entry.name.substringAfterLast('/') == "module.prop") {
+                    prop = readBounded(zis, 64 * 1024).toString(Charsets.UTF_8)
+                    break
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        val lowerProp = prop.lowercase()
+        return when {
+            lowerProp.contains("vvip") || archiveName.lowercase().contains("vvip") -> ScriptCategory.VVIP
+            lowerProp.contains("axeronplugin") -> ScriptCategory.PLUGIN
+            else -> null
+        }
+    }
+
     private fun parseZipBytes(archiveName: String, zipBytes: ByteArray): ShellLoadResult {
+        val archiveCategory = detectArchiveCategory(archiveName, zipBytes)
         val candidates = mutableListOf<LoadedShellCandidate>()
         var skipped = 0
         var totalExtracted = 0
@@ -176,7 +213,7 @@ object ShellPackageLoader {
                         fileName = safeFileName,
                         sourcePath = entryName.replace("..", ""),
                         content = content,
-                        category = inferCategory(safeFileName, content)
+                        category = archiveCategory ?: inferCategory(safeFileName, content)
                     )
                 )
 
@@ -247,6 +284,7 @@ object ShellPackageLoader {
         val lower = (fileName + "\n" + content.take(600)).lowercase()
         return when {
             fileName.lowercase().contains("vvip") -> ScriptCategory.VVIP
+            lower.contains("axeronplugin") -> ScriptCategory.PLUGIN
             lower.contains("pm ") || lower.contains("package") || lower.contains("trim-caches") || lower.contains("appops") ->
                 ScriptCategory.PACKAGES
             lower.contains("dumpsys") || lower.contains("shizuku") || lower.contains("getprop") || lower.contains("set-inactive") ->

@@ -101,26 +101,15 @@ fun ScriptsScreen(
         }
     }
 
-    val filteredScripts = remember(scripts, selectedCategory) {
-        if (selectedCategory == null) scripts
-        else scripts.filter { it.category == selectedCategory }
+    val allowedCategories = remember { listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN) }
+    val installed = remember(scripts) { scripts.filter { it.category in allowedCategories } }
+    val filteredScripts = remember(installed, selectedCategory) {
+        if (selectedCategory == null) installed
+        else installed.filter { it.category == selectedCategory }
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingScript = null
-                    showEditorSheet = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("new_script_fab")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Buat skrip shell baru")
-            }
-        }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -148,11 +137,11 @@ fun ScriptsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Pustaka Skrip Shell (.sh)",
+                                text = "Module & Plugin",
                                 style = MaterialTheme.typography.headlineSmall
                             )
                             Text(
-                                text = "Muat file .sh atau paket .zip berisi skrip shell, lalu jalankan otomatis.",
+                                text = "Pasang module VVIP Mizzx dan plugin AxManager (.zip), lalu jalankan.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -177,7 +166,7 @@ fun ScriptsScreen(
                         ) {
                             Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Load Shell")
+                            Text("Pasang")
                         }
                     }
                 }
@@ -188,10 +177,10 @@ fun ScriptsScreen(
                             FilterChip(
                                 selected = selectedCategory == null,
                                 onClick = { selectedCategory = null },
-                                label = { Text("Semua (${scripts.size})") }
+                                label = { Text("Semua (${installed.size})") }
                             )
                         }
-                        items(ScriptCategory.entries) { cat ->
+                        items(allowedCategories) { cat ->
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = {
@@ -224,10 +213,10 @@ fun ScriptsScreen(
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                Text("Belum ada skrip di kategori ini", style = MaterialTheme.typography.titleSmall)
+                                Text("Belum ada module / plugin", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Tekan + untuk menulis skrip baru atau Impor .sh dari penyimpanan.",
+                                    "Tekan Pasang untuk memilih .zip module VVIP atau plugin AxManager.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -454,7 +443,7 @@ private fun ScriptEditorSheet(
     var name by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.name ?: "") }
     var fileName by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.fileName ?: "my_script.sh") }
     var description by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.description ?: "") }
-    var category by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.category ?: ScriptCategory.CUSTOM) }
+    var category by rememberSaveable(initialScript?.id) { mutableStateOf(initialScript?.category ?: ScriptCategory.VVIP) }
     var content by rememberSaveable(initialScript?.id) {
         mutableStateOf(
             initialScript?.content ?: "#!/system/bin/sh\necho \"Menjalankan perintah shell...\"\n"
@@ -507,7 +496,7 @@ private fun ScriptEditorSheet(
 
             Text("Kategori", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ScriptCategory.entries) { cat ->
+                items(listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN)) { cat ->
                     FilterChip(
                         selected = category == cat,
                         onClick = { category = cat },
@@ -603,11 +592,11 @@ private fun LoadShellPreviewSheet(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Load Shell (${loadResult.sourceLabel})",
+                        text = "Pasang (${loadResult.sourceLabel})",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "${loadResult.candidates.size} file .sh ditemukan" +
+                        text = "${loadResult.candidates.size} file ditemukan" +
                             if (loadResult.skippedCount > 0) " • ${loadResult.skippedCount} file non-sh dilewati" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
