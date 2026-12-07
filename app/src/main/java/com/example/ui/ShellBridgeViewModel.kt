@@ -1705,17 +1705,14 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 val title = clean(props["name"]).ifEmpty { rawId }
                 val version = clean(props["version"])
                 val author = clean(props["author"])
-                val statusTag = buildString {
+                val previewSuffix = buildString {
                     if (version.isNotEmpty()) append(" v$version")
                     if (!enabled) append(" (nonaktif)")
                     if (isUpdate) append(" • Perbarui")
                 }
 
-                val category = if (props.toString().lowercase().contains("vvip") || title.lowercase().contains("vvip")) {
-                    ScriptCategory.VVIP
-                } else {
-                    ScriptCategory.PLUGIN
-                }
+                // Semua paket yang diambil dari direktori AxManager wajib masuk kategori PLUGIN
+                val category = ScriptCategory.PLUGIN
 
                 val content = buildString {
                     appendLine("#!/system/bin/sh")
@@ -1749,7 +1746,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 candidates.add(
                     LoadedShellCandidate(
                         id = "axm:$safeId",
-                        name = "$title$statusTag",
+                        name = "$title$previewSuffix",
                         fileName = fileName,
                         sourcePath = "$rawId • $dir",
                         content = content,

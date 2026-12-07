@@ -150,9 +150,14 @@ object ShellPackageLoader {
 
         val lowerProp = propText.lowercase()
         val lowerArchive = archiveName.lowercase()
+        val isAxManagerPlugin = props["axeronplugin"] != null ||
+            lowerProp.contains("axeronplugin") ||
+            lowerProp.contains("axmanager") ||
+            lowerArchive.contains("axmanager")
+
         val category = when {
+            isAxManagerPlugin -> ScriptCategory.PLUGIN
             lowerProp.contains("vvip") || lowerArchive.contains("vvip") -> ScriptCategory.VVIP
-            lowerProp.contains("axeronplugin") || lowerProp.contains("axmanager") || lowerArchive.contains("axmanager") -> ScriptCategory.PLUGIN
             else -> return ShellLoadResult(
                 sourceLabel = archiveName,
                 isZipArchive = true,
