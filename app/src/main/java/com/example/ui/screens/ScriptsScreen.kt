@@ -232,7 +232,7 @@ fun ScriptsScreen(
                                 Text("Belum ada module / plugin", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Tekan Pasang untuk memilih .zip module VVIP, atau ambil plugin langsung dari AxManager.",
+                                    "Tekan Pasang untuk memilih .zip module VVIP atau plugin AxManager, atau ambil langsung dari AxManager.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
