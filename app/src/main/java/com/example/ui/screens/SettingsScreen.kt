@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ExecutionBackend
 import com.example.data.WirelessPreferences
 import com.example.license.LicenseProfileCard
+import com.example.stats.UserStatsCard
 import com.example.ui.theme.MonoFontFamily
 
 @Composable
@@ -117,6 +118,15 @@ fun SettingsScreen(
 
             item {
                 LicenseProfileCard()
+            }
+
+            // Komunitas / jumlah pengguna
+            item {
+                SettingsSectionHeader(title = "Komunitas")
+            }
+
+            item {
+                UserStatsCard()
             }
 
             // Appearance & Terminal section

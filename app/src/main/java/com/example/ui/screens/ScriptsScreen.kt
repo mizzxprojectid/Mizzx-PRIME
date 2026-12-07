@@ -87,7 +87,7 @@ fun ScriptsScreen(
     onConfirmLoadedShell: (Boolean, Boolean) -> Unit,
     onDismissLoadedShell: () -> Unit,
     onImportAxManager: () -> Unit,
-    onInstallBuiltinBoost: () -> Unit = {},
+    builtinPresets: List<ShellScriptEntity> = emptyList(),
     activeWebUiSession: com.example.ui.ShellBridgeViewModel.PluginWebUiSession? = null,
     onOpenWebUi: (ShellScriptEntity) -> Unit = {},
     onDismissWebUi: () -> Unit = {},
@@ -185,17 +185,24 @@ fun ScriptsScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("Ambil plugin dari AxManager")
                         }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onInstallBuiltinBoost,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Tambah Module VVIP Performance Boost")
-                        }
+                    }
+                }
+
+                if (builtinPresets.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Preset Bawaan",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    items(builtinPresets, key = { "preset_${it.id}" }) { preset ->
+                        PresetCard(
+                            preset = preset,
+                            isConnected = isConnected,
+                            isExecuting = isExecuting,
+                            onRunWithAction = { action -> onRunScript(preset, action) }
+                        )
                     }
                 }
 
@@ -494,6 +501,85 @@ private fun ScriptCard(
                             Text("Install")
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Kartu preset bawaan: terpisah dari Module VVIP, tanpa edit/hapus/auto-run. */
+@Composable
+private fun PresetCard(
+    preset: ShellScriptEntity,
+    isConnected: Boolean,
+    isExecuting: Boolean,
+    onRunWithAction: (String) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("preset_card_${preset.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "Preset Bawaan",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Filled.Bolt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(text = preset.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = preset.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    enabled = !isExecuting,
+                    onClick = { onRunWithAction("uninstall") },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("uninstall_preset_${preset.id}")
+                ) {
+                    Text("Uninstall", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.width(6.dp))
+                Button(
+                    enabled = !isExecuting,
+                    onClick = { onRunWithAction("install") },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("install_preset_${preset.id}")
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Install")
                 }
             }
         }

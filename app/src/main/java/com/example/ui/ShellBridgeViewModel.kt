@@ -1770,67 +1770,20 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Memasang modul VVIP bawaan "Mizzx Performance Boost VVIP" ke daftar Module
-     * lengkap dengan dukungan aksi Install (optimasi) dan Uninstall (restore default).
+     * Preset bawaan "Mizzx Performance Boost". Hanya ada di memori (tidak disimpan ke database),
+     * jadi tidak masuk daftar Module VVIP / Plugin AxManager. Aksi: install (optimasi) & uninstall (restore).
      */
-    fun installBuiltinPerformanceModule() {
-        viewModelScope.launch {
-            val fileName = "mizzx_vvip_performance_boost.sh"
-            val existing = scripts.value.firstOrNull { it.fileName == fileName }
-
-            val scriptContent = """
-                #!/system/bin/sh
-                # Module VVIP: Mizzx Performance Boost VVIP
-                ACTION="${'$'}{1:-install}"
-
-                if [ "${'$'}ACTION" = "uninstall" ]; then
-                  echo "[Mizzx VVIP] Mengembalikan pengaturan sistem ke default..."
-                  cmd power set-fixed-performance-mode-enabled false 2>/dev/null
-                  cmd thermalservice reset 2>/dev/null
-                  cmd game mode standard com.dts.freefireth 2>/dev/null
-                  cmd game mode standard com.dts.freefiremax 2>/dev/null
-                  settings put global window_animation_scale 1.0
-                  settings put global transition_animation_scale 1.0
-                  settings put global animator_duration_scale 1.0
-                  settings put system pointer_speed 0
-                  device_config delete activity_manager max_cached_processes 2>/dev/null
-                  echo "[Mizzx VVIP] Pengaturan berhasil dipulihkan ke normal."
-                  exit 0
-                fi
-
-                echo "[Mizzx VVIP] Menerapkan Performance Boost..."
-                cmd power set-fixed-performance-mode-enabled true 2>/dev/null
-                cmd game mode performance com.dts.freefireth 2>/dev/null
-                cmd game mode performance com.dts.freefiremax 2>/dev/null
-
-                settings put global low_power 0
-                settings put global window_animation_scale 0.5
-                settings put global transition_animation_scale 0.5
-                settings put global animator_duration_scale 0.5
-                settings put system pointer_speed 7
-
-                device_config put activity_manager max_cached_processes 4 2>/dev/null
-                am kill-all 2>/dev/null
-                pm trim-caches 2G 2>/dev/null
-
-                echo "[Mizzx VVIP] Optimasi selesai! Siap bermain."
-            """.trimIndent()
-
-            val entity = ShellScriptEntity(
-                id = existing?.id ?: 0L,
-                name = "MIZZX PERFORMANCE BOOST VVIP",
-                fileName = fileName,
-                description = "Fixed Performance Mode, Game Mode FF/FFMAX, Animasi 0.5x, Pointer Speed 7 & RAM Cleaner",
-                content = scriptContent,
-                category = ScriptCategory.VVIP,
-                autoRunOnConnect = false,
-                runOrder = existing?.runOrder ?: -1
-            )
-
-            repository.saveScript(entity)
-            _snackbarEvents.tryEmit("Module MIZZX PERFORMANCE BOOST VVIP berhasil ditambahkan!")
-        }
-    }
+    val builtinPresets: List<ShellScriptEntity> = listOf(
+        ShellScriptEntity(
+            id = BUILTIN_BOOST_ID,
+            name = "MIZZX PERFORMANCE BOOST",
+            fileName = "mizzx_performance_boost.sh",
+            description = "Fixed Performance Mode, Game Mode FF/FFMAX, Animasi 0.5x, Pointer Speed 7 & RAM Cleaner",
+            content = BUILTIN_BOOST_SCRIPT,
+            category = ScriptCategory.CUSTOM,
+            autoRunOnConnect = false
+        )
+    )
 
     /**
      * Membuka WebUI plugin secara cepat menggunakan cache lokal (jika sudah pernah diekstrak)
@@ -2020,3 +1973,43 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 }
+
+private const val BUILTIN_BOOST_ID = -1L
+
+private val BUILTIN_BOOST_SCRIPT = """
+#!/system/bin/sh
+# Preset Bawaan: Mizzx Performance Boost
+ACTION="${'$'}{1:-install}"
+
+if [ "${'$'}ACTION" = "uninstall" ]; then
+  echo "[Mizzx Preset] Mengembalikan pengaturan sistem ke default..."
+  cmd power set-fixed-performance-mode-enabled false 2>/dev/null
+  cmd thermalservice reset 2>/dev/null
+  cmd game mode standard com.dts.freefireth 2>/dev/null
+  cmd game mode standard com.dts.freefiremax 2>/dev/null
+  settings put global window_animation_scale 1.0
+  settings put global transition_animation_scale 1.0
+  settings put global animator_duration_scale 1.0
+  settings put system pointer_speed 0
+  device_config delete activity_manager max_cached_processes 2>/dev/null
+  echo "[Mizzx Preset] Pengaturan berhasil dipulihkan ke normal."
+  exit 0
+fi
+
+echo "[Mizzx Preset] Menerapkan Performance Boost..."
+cmd power set-fixed-performance-mode-enabled true 2>/dev/null
+cmd game mode performance com.dts.freefireth 2>/dev/null
+cmd game mode performance com.dts.freefiremax 2>/dev/null
+
+settings put global low_power 0
+settings put global window_animation_scale 0.5
+settings put global transition_animation_scale 0.5
+settings put global animator_duration_scale 0.5
+settings put system pointer_speed 7
+
+device_config put activity_manager max_cached_processes 4 2>/dev/null
+am kill-all 2>/dev/null
+pm trim-caches 2G 2>/dev/null
+
+echo "[Mizzx Preset] Optimasi selesai! Siap bermain."
+""".trimIndent()

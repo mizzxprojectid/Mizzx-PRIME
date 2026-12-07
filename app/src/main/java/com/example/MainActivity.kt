@@ -73,6 +73,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +104,7 @@ import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.FeatureScreen
 import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HistoryScreen
+import com.example.stats.UserStats
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -112,6 +115,8 @@ import com.example.ui.theme.ShellBridgeTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Hitung pengguna anonim (no-op bila Firebase belum dikonfigurasi).
+        lifecycleScope.launch { UserStats.registerIfNeeded(applicationContext) }
         enableEdgeToEdge()
         setContent {
             // Intro hanya tampil sekali saat aplikasi dibuka (tidak diulang saat layar diputar).
@@ -392,7 +397,7 @@ fun ShellBridgeApp(
                             },
                             onDismissLoadedShell = viewModel::dismissPendingShellLoad,
                             onImportAxManager = { viewModel.importAxManagerPlugins() },
-                            onInstallBuiltinBoost = { viewModel.installBuiltinPerformanceModule() },
+                            builtinPresets = viewModel.builtinPresets,
                             activeWebUiSession = activeWebUiSession,
                             onOpenWebUi = { script -> viewModel.openPluginWebUi(script) },
                             onDismissWebUi = { viewModel.dismissPluginWebUi() },

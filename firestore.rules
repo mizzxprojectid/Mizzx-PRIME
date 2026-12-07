@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Total pengguna: boleh dibaca siapa saja, hanya boleh naik tepat +1
+    // dan hanya saat dokumen users/{uid} milik pemanggil baru dibuat di batch yang sama.
+    match /stats/global {
+      allow read: if true;
+      // Pengguna pertama membuat dokumen (total = 1), tanpa perlu dibuat manual di console.
+      allow create: if request.auth != null
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['total'])
+        && request.resource.data.total == 1;
+      allow update: if request.auth != null
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['total'])
+        && request.resource.data.total == resource.data.total + 1;
+    }
+
+    // Data per-instalasi: hanya bisa ditulis oleh pemiliknya, tidak bisa dibaca klien.
+    match /users/{uid} {
+      allow read: if false;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['createdAt', 'lastSeen', 'appVersion', 'sdk']);
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['createdAt', 'lastSeen', 'appVersion', 'sdk'])
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+  }
+}
