@@ -77,7 +77,7 @@ fun ScriptsScreen(
     pendingShellLoad: ShellLoadResult?,
     isConnected: Boolean,
     isExecuting: Boolean,
-    onRunScript: (ShellScriptEntity) -> Unit,
+    onRunScript: (ShellScriptEntity, String?) -> Unit,
     onToggleAutoRun: (ShellScriptEntity, Boolean) -> Unit,
     onSaveScript: (Long, String, String, String, ScriptCategory, String, Boolean) -> Unit,
     onDeleteScript: (ShellScriptEntity) -> Unit,
@@ -243,7 +243,7 @@ fun ScriptsScreen(
                             script = script,
                             isConnected = isConnected,
                             isExecuting = isExecuting,
-                            onRun = { onRunScript(script) },
+                            onRunWithAction = { action -> onRunScript(script, action) },
                             onToggleAutoRun = { enabled -> onToggleAutoRun(script, enabled) },
                             onEdit = {
                                 editingScript = script
@@ -302,7 +302,7 @@ private fun ScriptCard(
     script: ShellScriptEntity,
     isConnected: Boolean,
     isExecuting: Boolean,
-    onRun: () -> Unit,
+    onRunWithAction: (String) -> Unit,
     onToggleAutoRun: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -455,27 +455,29 @@ private fun ScriptCard(
                     } else {
                         OutlinedButton(
                             enabled = !isExecuting,
-                            onClick = onOpenWebUi,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            onClick = { onRunWithAction("uninstall") },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .testTag("webui_script_${script.id}")
+                                .testTag("uninstall_script_${script.id}")
                         ) {
-                            Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("WebUI")
+                            Text(
+                                text = "Uninstall",
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                         Spacer(Modifier.width(6.dp))
                         Button(
                             enabled = !isExecuting,
-                            onClick = onRun,
+                            onClick = { onRunWithAction("install") },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .testTag("run_script_${script.id}")
+                                .testTag("install_script_${script.id}")
                         ) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (isConnected) "Jalankan" else "Uji / Buka")
+                            Text("Install")
                         }
                     }
                 }

@@ -1019,13 +1019,13 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             ExecutionBackend.AUTO -> streamCommand(command, resolveActiveBackend())
         }
 
-    fun runScript(script: ShellScriptEntity, isAuto: Boolean = false) {
+    fun runScript(script: ShellScriptEntity, isAuto: Boolean = false, actionArg: String? = null) {
         if (_isExecuting.value) {
             _snackbarEvents.tryEmit("Masih ada perintah yang berjalan. Hentikan atau tunggu selesai.")
             return
         }
         executionJob = viewModelScope.launch {
-            executeSingleScriptInternal(script, isAuto)
+            executeSingleScriptInternal(script, isAuto, actionArg)
         }
     }
 
@@ -1055,7 +1055,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         appendTerminalLine("=== Antrean module otomatis selesai ===", TerminalLine.Kind.INFO)
     }
 
-    private suspend fun executeSingleScriptInternal(script: ShellScriptEntity, isAuto: Boolean) {
+    private suspend fun executeSingleScriptInternal(script: ShellScriptEntity, isAuto: Boolean, actionArg: String? = null) {
         val backend = resolveActiveBackend()
         val endpoint = activeEndpointLabel(backend)
         _isExecuting.value = true
@@ -1063,10 +1063,17 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         val outputCapture = BoundedOutputCapture()
         var exitCode = -1
 
-        appendTerminalLine("$ sh ${script.fileName}  # [${backend.label}] ${script.name}", TerminalLine.Kind.COMMAND)
+        val labelSuffix = actionArg?.let { " [$it]" } ?: ""
+        appendTerminalLine("$ sh ${script.fileName}$labelSuffix  # [${backend.label}] ${script.name}", TerminalLine.Kind.COMMAND)
+
+        val payload = if (actionArg != null) {
+            "set -- \"$actionArg\"\n${script.content}"
+        } else {
+            script.content
+        }
 
         try {
-            streamScript(script.content, backend).collect { event ->
+            streamScript(payload, backend).collect { event ->
                 when (event) {
                     is ShellStreamEvent.Stdout -> {
                         outputCapture.append(event.text)

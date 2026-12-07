@@ -374,8 +374,8 @@ fun ShellBridgeApp(
                             pendingShellLoad = pendingShellLoad,
                             isConnected = (connectionState is AdbConnectionState.Connected) || shizukuStatus.isReady,
                             isExecuting = isExecuting,
-                            onRunScript = { script ->
-                                viewModel.runScript(script)
+                            onRunScript = { script, arg ->
+                                viewModel.runScript(script, actionArg = arg)
                                 navigateTo(TerminalRoute)
                             },
                             onToggleAutoRun = viewModel::toggleScriptAutoRun,
