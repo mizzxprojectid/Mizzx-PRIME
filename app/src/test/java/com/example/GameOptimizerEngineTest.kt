@@ -73,6 +73,7 @@ class GameOptimizerEngineTest {
         assertTrue("Modul Background Control harus ada", modules.contains(OptimizerModule.BACKGROUND_CONTROL))
         assertTrue("Modul Dex Compiler harus ada", modules.contains(OptimizerModule.DEX_COMPILER))
         assertTrue("Modul Cleaner harus ada", modules.contains(OptimizerModule.CLEANER))
+        assertTrue("Modul Smooth UI harus ada", modules.contains(OptimizerModule.SMOOTH_UI))
     }
 
     @Test

@@ -127,6 +127,14 @@ object PrimeStore {
         prefs(ctx).edit().putString("pixel_scale:$pkg", scale).apply()
     }
 
+    // ---------- Smooth UI per game ----------
+    fun smoothUi(ctx: Context, pkg: String): Boolean =
+        prefs(ctx).getBoolean("smooth_ui:$pkg", false)
+
+    fun setSmoothUi(ctx: Context, pkg: String, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean("smooth_ui:$pkg", enabled).apply()
+    }
+
     // ---------- Whitelist RAM Boost & Keep Screen On ----------
     fun ramWhitelist(ctx: Context): Set<String> =
         prefs(ctx).getStringSet("ram_whitelist", emptySet())?.toSet() ?: emptySet()

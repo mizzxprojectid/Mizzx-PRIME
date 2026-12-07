@@ -333,6 +333,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         val bright = PrimeStore.brightnessPercent(activity, game.pkg)
         val dns = PrimeStore.dnsPreset(activity, game.pkg)
         val dpiDp = PrimeStore.dpiScale(activity, game.pkg)
+        val smooth = PrimeStore.smoothUi(activity, game.pkg)
         val tuning = when (profile) {
             "Hemat" -> GamePerformanceProfile.BATTERY_SAVER
             "Turbo" -> GamePerformanceProfile.PRO_GAMING
@@ -343,10 +344,10 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
             try {
                 // Profil performa hanya diterapkan bila overlay aktif, karena overlay yang memulihkannya saat sesi selesai.
                 val applyTuning = overlayOn && sh.isPrivileged()
-                if (!applyTuning && (animScale != "1.0" || hz != "default" || bright > 0 || dns != "default" || dpiDp != "default")) {
+                if (!applyTuning && (animScale != "1.0" || hz != "default" || bright > 0 || dns != "default" || dpiDp != "default" || smooth)) {
                     Toast.makeText(
                         activity,
-                        "Aktifkan Overlay & Shizuku agar skala animasi, refresh rate, kecerahan, & DNS diterapkan.",
+                        "Aktifkan Overlay & Shizuku agar skala animasi, refresh rate, Smooth UI, kecerahan, & DNS diterapkan.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -364,7 +365,8 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                                     refreshRateHz = hz,
                                     brightnessPercent = bright,
                                     dnsPreset = dns,
-                                    targetWidthDp = dpiDp
+                                    targetWidthDp = dpiDp,
+                                    smoothUi = smooth
                                 )
                             ).collect { }
                         }
@@ -1103,6 +1105,7 @@ fun TweakTabContent(
     var bright by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.brightnessPercent(ctx, pkg) else -1) }
     var dns by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dnsPreset(ctx, pkg) else "default") }
     var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
+    var smoothUi by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.smoothUi(ctx, pkg) else false) }
     var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
 
     LazyColumn(
@@ -1171,6 +1174,18 @@ fun TweakTabContent(
                             selected = hz,
                             onSelect = { hz = it; PrimeStore.setRefreshRate(ctx, pkg, it) }
                         )
+
+                        HorizontalDivider(color = PLine, thickness = 1.dp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Smooth UI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)
+                                Text("Refresh rate tertinggi + kurangi blur sistem saat game dibuka. Dipulihkan otomatis saat sesi selesai.", color = PMuted, fontSize = 11.sp)
+                            }
+                            Switch(checked = smoothUi, onCheckedChange = {
+                                smoothUi = it
+                                PrimeStore.setSmoothUi(ctx, pkg, it)
+                            })
+                        }
 
                         HorizontalDivider(color = PLine, thickness = 1.dp)
                         Text("DPI Licin (Smallest Width)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = PText)

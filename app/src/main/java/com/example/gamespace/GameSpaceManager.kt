@@ -394,7 +394,8 @@ class GameSpaceManager(private val context: Context) {
             refreshRateHz: String? = null,
             brightnessPercent: Int? = null,
             dnsPreset: String? = null,
-            targetWidthDp: String? = null
+            targetWidthDp: String? = null,
+            smoothUi: Boolean = false
         ): String {
             val animScale = when {
                 !enableGameMode -> "1.0"
@@ -433,7 +434,8 @@ class GameSpaceManager(private val context: Context) {
                     val hasDisplayOrDns = (!refreshRateHz.isNullOrBlank() && refreshRateHz != "default") ||
                         (brightnessPercent != null && brightnessPercent in 1..100) ||
                         (!dnsPreset.isNullOrBlank() && dnsPreset != "default") ||
-                        (!targetWidthDp.isNullOrBlank() && targetWidthDp != "default")
+                        (!targetWidthDp.isNullOrBlank() && targetWidthDp != "default") ||
+                        smoothUi
                     if (hasDisplayOrDns) {
                         appendLine("BACKUP=/data/local/tmp/mizzx_prime_backup.env")
                         appendLine("if [ ! -f \"\$BACKUP\" ]; then")
@@ -443,11 +445,21 @@ class GameSpaceManager(private val context: Context) {
                         appendLine("  echo \"orig_bval=\$(settings get system screen_brightness 2>/dev/null)\" >> \"\$BACKUP\"")
                         appendLine("  echo \"orig_dns_mode=\$(settings get global private_dns_mode 2>/dev/null)\" >> \"\$BACKUP\"")
                         appendLine("  echo \"orig_dns_spec=\$(settings get global private_dns_specifier 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"orig_blur=\$(settings get global disable_window_blurs 2>/dev/null)\" >> \"\$BACKUP\"")
+                        appendLine("  echo \"has_blur=1\" >> \"\$BACKUP\"")
                         appendLine("fi")
                     }
                     if (!refreshRateHz.isNullOrBlank() && refreshRateHz != "default") {
                         appendLine("settings put system min_refresh_rate $refreshRateHz.0 >/dev/null 2>&1 || true")
                         appendLine("settings put system peak_refresh_rate $refreshRateHz.0 >/dev/null 2>&1 || true")
+                    }
+                    if (smoothUi) {
+                        // Smooth UI: refresh rate tertinggi (bila user tidak memilih Hz sendiri) + kurangi blur jendela.
+                        if (refreshRateHz.isNullOrBlank() || refreshRateHz == "default") {
+                            appendLine("settings put system min_refresh_rate 90.0 >/dev/null 2>&1 || true")
+                            appendLine("settings put system peak_refresh_rate 120.0 >/dev/null 2>&1 || true")
+                        }
+                        appendLine("settings put global disable_window_blurs 1 >/dev/null 2>&1 || true")
                     }
                     if (brightnessPercent != null && brightnessPercent in 1..100) {
                         val bVal = ((brightnessPercent * 255) / 100).coerceIn(10, 255)
@@ -489,6 +501,9 @@ class GameSpaceManager(private val context: Context) {
                     appendLine("  if [ -n \"\$orig_bval\" ] && [ \"\$orig_bval\" != \"null\" ]; then settings put system screen_brightness \"\$orig_bval\" >/dev/null 2>&1 || true; fi")
                     appendLine("  if [ -z \"\$orig_dns_mode\" ] || [ \"\$orig_dns_mode\" = \"null\" ]; then settings delete global private_dns_mode >/dev/null 2>&1 || true; else settings put global private_dns_mode \"\$orig_dns_mode\" >/dev/null 2>&1 || true; fi")
                     appendLine("  if [ -z \"\$orig_dns_spec\" ] || [ \"\$orig_dns_spec\" = \"null\" ]; then settings delete global private_dns_specifier >/dev/null 2>&1 || true; else settings put global private_dns_specifier \"\$orig_dns_spec\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  if [ \"\$has_blur\" = \"1\" ]; then")
+                    appendLine("    if [ -z \"\$orig_blur\" ] || [ \"\$orig_blur\" = \"null\" ]; then settings delete global disable_window_blurs >/dev/null 2>&1 || true; else settings put global disable_window_blurs \"\$orig_blur\" >/dev/null 2>&1 || true; fi")
+                    appendLine("  fi")
                     appendLine("  wm density reset >/dev/null 2>&1 || true")
                     appendLine("  rm -f \"\$BACKUP\" >/dev/null 2>&1 || true")
                     appendLine("fi")

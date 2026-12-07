@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 enum class OptimizerModule(val id: String, val label: String, val description: String) {
     RENDER_TUNING("render", "Render Tuning", "Optimasi HWUI, SurfaceFlinger, dan EGL hardware acceleration"),
     RESPONSIVENESS("responsiveness", "Responsivitas", "Optimasi penanganan proses, cache, dan sensitivitas input"),
+    SMOOTH_UI("smooth_ui", "Smooth UI", "Tampilan lebih halus: refresh rate tinggi & kurangi efek blur yang membebani GPU"),
     GAME_PROFILE("game_profile", "Game Profile", "Pengaturan Game Mode, target FPS, dan downscale per game"),
     BACKGROUND_CONTROL("background_control", "Background Control", "Batasi aplikasi dan layanan latar belakang yang membebankan CPU"),
     DEX_COMPILER("dex_compiler", "Dex Compiler", "Kompilasi ulang kode APK game (AOT/speed) agar lebih cepat dibuka"),
@@ -48,7 +49,8 @@ enum class OptimizerPreset(
             OptimizerModule.CLEANER,
             OptimizerModule.DEX_COMPILER,
             OptimizerModule.RENDER_TUNING,
-            OptimizerModule.RESPONSIVENESS
+            OptimizerModule.RESPONSIVENESS,
+            OptimizerModule.SMOOTH_UI
         )
     ),
     PERFORMA_MAKSIMAL(
@@ -62,6 +64,7 @@ enum class OptimizerPreset(
             OptimizerModule.DEX_COMPILER,
             OptimizerModule.RENDER_TUNING,
             OptimizerModule.RESPONSIVENESS,
+            OptimizerModule.SMOOTH_UI,
             OptimizerModule.BACKGROUND_CONTROL
         )
     )

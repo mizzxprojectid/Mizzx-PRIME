@@ -137,6 +137,42 @@ object GameOptimizerRegistry {
             }
         ),
 
+        // === SMOOTH UI ===
+        TweakItem(
+            id = "smooth.refresh_rate",
+            module = OptimizerModule.SMOOTH_UI,
+            name = "Refresh Rate Tinggi (Smooth Scroll)",
+            description = "Meminta layar memakai refresh rate tertinggi yang didukung (hingga 120 Hz) agar scroll dan animasi terasa lebih halus. Baterai bisa sedikit lebih boros.",
+            risk = TweakRisk.LOW,
+            minSdk = 30,
+            applyCmdBuilder = {
+                "settings put system peak_refresh_rate 120.0 && " +
+                "settings put system min_refresh_rate 90.0"
+            },
+            readCmdBuilder = { "settings get system peak_refresh_rate" },
+            restoreCmdBuilder = { orig, _ ->
+                if (orig.isBlank() || orig == "null") {
+                    "settings delete system peak_refresh_rate && settings delete system min_refresh_rate"
+                } else {
+                    "settings put system peak_refresh_rate $orig && settings delete system min_refresh_rate"
+                }
+            }
+        ),
+        TweakItem(
+            id = "smooth.disable_blur",
+            module = OptimizerModule.SMOOTH_UI,
+            name = "Kurangi Efek Blur Jendela",
+            description = "Menonaktifkan blur/transparansi jendela sistem (Android 12+) untuk meringankan GPU dan mencegah frame drop di panel & notifikasi.",
+            risk = TweakRisk.LOW,
+            minSdk = 31,
+            applyCmdBuilder = { "settings put global disable_window_blurs 1" },
+            readCmdBuilder = { "settings get global disable_window_blurs" },
+            restoreCmdBuilder = { orig, _ ->
+                if (orig.isBlank() || orig == "null") "settings delete global disable_window_blurs"
+                else "settings put global disable_window_blurs $orig"
+            }
+        ),
+
         // === GAME PROFILE ===
         TweakItem(
             id = "game.mode.performance",

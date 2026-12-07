@@ -38,6 +38,38 @@ class GameSpaceManagerTest {
     }
 
     @Test
+    fun buildTuningScript_smoothUiAppliesBlurAndRefreshAndRestoresBlur() {
+        val on = GameSpaceManager.buildTuningScript(
+            profile = GamePerformanceProfile.BALANCED,
+            fastAnimations = false,
+            targetGamePackage = "com.mobile.legends",
+            enableGameMode = true,
+            smoothUi = true
+        )
+        assertTrue(on.contains("disable_window_blurs 1"))
+        assertTrue(on.contains("peak_refresh_rate 120.0"))
+        assertTrue(on.contains("orig_blur="))
+
+        val userHz = GameSpaceManager.buildTuningScript(
+            profile = GamePerformanceProfile.BALANCED,
+            fastAnimations = false,
+            enableGameMode = true,
+            refreshRateHz = "60",
+            smoothUi = true
+        )
+        assertFalse(userHz.contains("peak_refresh_rate 120.0"))
+
+        val off = GameSpaceManager.buildTuningScript(
+            profile = GamePerformanceProfile.BALANCED,
+            fastAnimations = false,
+            targetGamePackage = "com.mobile.legends",
+            enableGameMode = false
+        )
+        assertTrue(off.contains("has_blur"))
+        assertFalse(off.contains("disable_window_blurs 1"))
+    }
+
+    @Test
     fun isGameApplication_recognizesPopularGamePackages() {
         assertTrue(GameSpaceManager.isGameApplication(null, "com.mobile.legends"))
         assertTrue(GameSpaceManager.isGameApplication(null, "com.dts.freefireth"))
