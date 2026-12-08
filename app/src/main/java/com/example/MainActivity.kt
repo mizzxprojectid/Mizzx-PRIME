@@ -187,6 +187,10 @@ fun ShellBridgeApp(
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { message ->
+            val isAlreadyConnected = viewModel.connectionState.value is AdbConnectionState.Connected
+            if (isAlreadyConnected && message.contains("tidak ditemukan", ignoreCase = true)) {
+                return@collect
+            }
             snackbarHostState.showSnackbar(message)
         }
     }
@@ -514,7 +518,8 @@ fun ShellBridgeApp(
                             onStartOptimization = viewModel::startOptimizerRun,
                             onRestoreAllOptimizerBackups = viewModel::restoreAllOptimizerBackups,
                             onRunBenchmark = viewModel::runBenchmarkTest,
-                            onExecuteShellCommands = viewModel::executeShellCommands
+                            onExecuteShellCommands = viewModel::executeShellCommands,
+                            onRunSingleShellCommand = { cmd -> viewModel.executeSingleCommandString(cmd).second }
                         )
                     }
 

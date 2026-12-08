@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,10 +55,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.tweak.DeviceTweakCompatibility
 import com.example.tweak.LightModeScale
+import com.example.tweak.SupportStatus
+import com.example.tweak.TextureCompatibilityChecker
 import com.example.tweak.TextureLevel
 import com.example.tweak.TextureTweakManager
 import kotlin.math.roundToInt
@@ -144,8 +149,19 @@ fun TextureTweakScreen(
     targetGameName: String,
     targetPackageName: String,
     onBack: () -> Unit,
-    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
+    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit,
+    onRunSingleShellCommand: suspend (String) -> String = { "" }
 ) {
+    val context = LocalContext.current
+    var compatInfo by remember { mutableStateOf<DeviceTweakCompatibility?>(null) }
+
+    LaunchedEffect(Unit) {
+        compatInfo = TextureCompatibilityChecker.checkCompatibility(
+            context = context,
+            runShell = { cmd -> onRunSingleShellCommand(cmd) }
+        )
+    }
+
     // Tab: 0 = Tekstur, 1 = Mode Ringan
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -210,6 +226,39 @@ fun TextureTweakScreen(
                     icon = Icons.Rounded.Bolt,
                     onClick = { selectedTab = 1 }
                 )
+            }
+        }
+
+        // Tampilkan banner peringatan otomatis jika dukungan tidak penuh
+        compatInfo?.let { info ->
+            if (info.status != SupportStatus.FULL_SUPPORT) {
+                val bannerColor = when (info.status) {
+                    SupportStatus.PARTIAL_SUPPORT -> Color(0xFFFFB74D)
+                    SupportStatus.LIGHT_MODE_ONLY -> Color(0xFF7CC6FE)
+                    else -> Color(0xFFEF5350)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = bannerColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = info.statusTitle,
+                            color = bannerColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = info.statusMessage,
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
             }
         }
 

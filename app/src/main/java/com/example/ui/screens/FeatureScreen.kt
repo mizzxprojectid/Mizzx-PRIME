@@ -131,6 +131,7 @@ fun FeatureScreen(
     onRestoreAllOptimizerBackups: () -> Unit = {},
     onRunBenchmark: (String, String) -> Unit = { _, _ -> },
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
+    onRunSingleShellCommand: suspend (String) -> String = { "" },
     modifier: Modifier = Modifier
 ) {
     var showTextureMenu by remember { mutableStateOf(false) }
@@ -154,7 +155,8 @@ fun FeatureScreen(
             onExecuteShellCommands = { commands, restartGame ->
                 onExecuteShellCommands(commands, restartGame)
                 showTextureMenu = false
-            }
+            },
+            onRunSingleShellCommand = onRunSingleShellCommand
         )
     } else {
         Column(

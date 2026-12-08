@@ -500,22 +500,26 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun startAutoAdbConnection() {
-        if (connectionState.value is AdbConnectionState.Connected) {
-            _snackbarEvents.tryEmit("Wireless Debugging sudah terhubung.")
+        if (adbClient.connectionState.value is AdbConnectionState.Connected) {
             return
         }
         viewModelScope.launch {
             _isConnectingDialog.value = true
             try {
-                mdnsDiscovery.stopDiscovery()
-                delay(150L)
-                mdnsDiscovery.startDiscovery()
+                // Pastikan discovery berjalan tanpa memutus sesi discovery yang sedang aktif
+                if (!mdnsDiscovery.isDiscovering.value) {
+                    mdnsDiscovery.startDiscovery()
+                }
 
                 var activePort: Int? = null
                 var waited = 0
                 while (activePort == null && waited < 4000) {
-                    delay(250L)
-                    waited += 250
+                    // Jika auto-reconnect sudah berhasil menyambungkan di latar belakang, hentikan loop
+                    if (adbClient.connectionState.value is AdbConnectionState.Connected) {
+                        return@launch
+                    }
+
+                    // 1. Cek port aktif dari hasil mDNS saat ini
                     val candidates = mdnsDiscovery.services.value.filter {
                         it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
                     }
@@ -525,6 +529,26 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                             break
                         }
                     }
+
+                    // 2. Fallback: cek port terakhir yang disimpan AdbPairingService / Preferences
+                    if (activePort == null) {
+                        val savedPort = getApplication<android.app.Application>()
+                            .getSharedPreferences("mizzx_adb_prefs", android.content.Context.MODE_PRIVATE)
+                            .getInt("last_connect_port", 0)
+                        if (savedPort > 0 && mdnsDiscovery.isEndpointReachable("127.0.0.1", savedPort)) {
+                            activePort = savedPort
+                        }
+                    }
+
+                    if (activePort == null) {
+                        delay(250L)
+                        waited += 250
+                    }
+                }
+
+                // Cek sekali lagi sebelum memutuskan gagal
+                if (adbClient.connectionState.value is AdbConnectionState.Connected) {
+                    return@launch
                 }
 
                 if (activePort != null) {
