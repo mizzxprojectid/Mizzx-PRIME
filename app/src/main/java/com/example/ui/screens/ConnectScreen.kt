@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import com.example.ui.theme.PrimeCard
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -97,12 +98,9 @@ fun ConnectScreen(
         ) {
             // 1. GAME PRIME Card di paling atas
             item {
-                Card(
+                PrimeCard(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                    ),
-                    shape = MaterialTheme.shapes.large
+                    accent = MaterialTheme.colorScheme.primary
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -159,14 +157,11 @@ fun ConnectScreen(
 
             // 2. Level Koneksi Gabungan (Shizuku + Start via Wireless Debugging baru)
             item {
-                Card(
+                PrimeCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shizuku_status_card"),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                    ),
-                    shape = MaterialTheme.shapes.large
+                    accent = MaterialTheme.colorScheme.tertiary
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),

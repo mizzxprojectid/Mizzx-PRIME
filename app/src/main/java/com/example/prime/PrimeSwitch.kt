@@ -23,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.neonGlow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,9 +61,22 @@ fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch", onActiv
     Box(
         modifier = modifier.fillMaxWidth().height(58.dp)
             .scale(scale)
+            .neonGlow(
+                color = Red,
+                radius = if (on) 24.dp else 12.dp,
+                alpha = if (on) 0.60f else 0.28f,
+                shape = CircleShape
+            )
             .clip(CircleShape)
-            .background(if (on) Red else Color(0xFF1A0B0E))
-            .border(2.dp, Red, CircleShape)
+            .background(
+                if (on) Brush.linearGradient(listOf(Color(0xFFFF5A72), Color(0xFFE0203F)))
+                else Brush.verticalGradient(listOf(Color(0xFF261319), Color(0xFF140A0D)))
+            )
+            .border(
+                1.5.dp,
+                Brush.linearGradient(listOf(Color(0xFFFF7A8E), Red, Color(0xFF8A1428))),
+                CircleShape
+            )
             .clickable(interactionSource = interaction, indication = null) { activate() },
         contentAlignment = Alignment.Center
     ) {

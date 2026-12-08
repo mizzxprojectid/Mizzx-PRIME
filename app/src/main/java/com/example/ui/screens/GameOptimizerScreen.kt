@@ -316,7 +316,7 @@ fun GameOptimizerScreen(
 }
 
 @Composable
-private fun DeviceStatusCard(
+fun DeviceStatusCard(
     isBridgeReady: Boolean,
     privilegeLabel: String,
     telemetry: GameHardwareTelemetry
@@ -395,7 +395,7 @@ private fun DeviceStatusCard(
 }
 
 @Composable
-private fun PresetSelectionCard(
+fun PresetSelectionCard(
     selectedPreset: OptimizerPreset,
     onSelectPreset: (OptimizerPreset) -> Unit
 ) {
@@ -480,7 +480,7 @@ private fun PresetSelectionCard(
 }
 
 @Composable
-private fun ModuleToggleCard(
+fun ModuleToggleCard(
     selectedModules: Set<OptimizerModule>,
     onToggleModule: (OptimizerModule) -> Unit
 ) {
@@ -525,7 +525,7 @@ private fun ModuleToggleCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TargetGamesCard(
+fun TargetGamesCard(
     allGames: List<InstalledGameApp>,
     filteredGames: List<InstalledGameApp>,
     targetPackages: Set<String>,
@@ -668,7 +668,7 @@ private fun TargetGamesCard(
 }
 
 @Composable
-private fun PreviewAndExecuteCard(
+fun PreviewAndExecuteCard(
     isBridgeReady: Boolean,
     selectedPreset: OptimizerPreset,
     previewTweaks: List<Pair<TweakItem, String?>>,
@@ -961,7 +961,7 @@ private fun SummaryMetricBadge(
 }
 
 @Composable
-private fun BackupManagerSection(
+fun BackupManagerSection(
     backups: List<OptimizerBackupEntity>,
     onRestoreAllClick: () -> Unit
 ) {
@@ -1019,7 +1019,7 @@ private fun BackupManagerSection(
 }
 
 @Composable
-private fun BenchmarkSection(
+fun BenchmarkSection(
     installedGames: List<InstalledGameApp>,
     benchmarks: List<BenchmarkResultEntity>,
     isBenchmarking: Boolean,
@@ -1106,7 +1106,7 @@ private fun BenchmarkSection(
 }
 
 @Composable
-private fun OptimizerLogSection(logs: List<OptimizerLogEntity>) {
+fun OptimizerLogSection(logs: List<OptimizerLogEntity>) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),

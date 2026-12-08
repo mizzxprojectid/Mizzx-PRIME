@@ -4,12 +4,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Terminal
@@ -33,6 +35,9 @@ data object GameSpaceRoute
 
 @Serializable
 data object HistoryRoute
+
+@Serializable
+data object OptimizerRoute
 
 @Serializable
 data object SettingsRoute
@@ -78,12 +83,12 @@ enum class TopLevelDestination(
         unselectedIcon = Icons.Outlined.Extension,
         testTag = "nav_scripts"
     ),
-    HISTORY(
-        route = HistoryRoute,
-        label = "Riwayat",
-        selectedIcon = Icons.Filled.History,
-        unselectedIcon = Icons.Outlined.History,
-        testTag = "nav_history"
+    OPTIMIZER(
+        route = OptimizerRoute,
+        label = "Optimizer",
+        selectedIcon = Icons.Filled.RocketLaunch,
+        unselectedIcon = Icons.Outlined.RocketLaunch,
+        testTag = "nav_optimizer"
     ),
     SETTINGS(
         route = SettingsRoute,

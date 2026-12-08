@@ -31,8 +31,10 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.tweak.DeviceTweakCompatibility
@@ -69,85 +72,81 @@ import com.example.tweak.TextureCompatibilityChecker
 import com.example.tweak.TextureLevel
 import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
+import com.example.ui.theme.PrimeBadge
+import com.example.ui.theme.PrimeCard
 import kotlin.math.roundToInt
 
+// ─────────────────────────────────────────────────────────────
+// Kartu menu di layar Feature
+// ─────────────────────────────────────────────────────────────
 @Composable
 fun TextureFeatureMenuCard(
     activeStatus: String,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF111822),
-        border = BorderStroke(1.dp, Color(0xFF1E2B3C))
+    val cs = MaterialTheme.colorScheme
+    PrimeCard(
+        modifier = Modifier.fillMaxWidth(),
+        accent = cs.primary,
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cs.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF7CC6FE).copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = "Tekstur Game",
+                    tint = cs.primary
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GridView,
-                        contentDescription = "Tekstur Game",
-                        tint = Color(0xFF7CC6FE)
-                    )
-                }
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Tekstur & Mode Ringan",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF7CC6FE).copy(alpha = 0.2f)
-                        ) {
-                            Text(
-                                text = "PRIME+",
-                                color = Color(0xFF7CC6FE),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Ubah tekstur game jadi kotak-kotak ringan (LOD Bias) • $activeStatus",
-                        color = Color(0xFF8B9BB0),
-                        fontSize = 12.sp
+                        text = "Tekstur & Mode Ringan",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    PrimeBadge("PRIME+")
                 }
+                Text(
+                    text = "Ubah tekstur game jadi kotak-kotak ringan (LOD Bias) • $activeStatus",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
             }
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = Color(0xFF8B9BB0)
+                tint = cs.onSurfaceVariant
             )
         }
     }
 }
 
+// ─────────────────────────────────────────────────────────────
+// Layar utama Tekstur & Mode Ringan
+// Struktur: Header → Tab → (konten scroll) → Bar aksi tetap di bawah
+// ─────────────────────────────────────────────────────────────
 @Composable
 fun TextureTweakScreen(
     targetGameName: String,
@@ -158,6 +157,7 @@ fun TextureTweakScreen(
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
 
     // State Kompatibilitas Perangkat
     var compatInfo by remember { mutableStateOf<DeviceTweakCompatibility?>(null) }
@@ -214,357 +214,473 @@ fun TextureTweakScreen(
     val levels = TextureLevel.entries
     val currentLevel = levels[sliderIndex.roundToInt().coerceIn(0, levels.lastIndex)]
 
-    val bgDark = Color(0xFF0A0F16)
-    val cardDark = Color(0xFF111822)
-    val accentBlue = Color(0xFF7CC6FE)
-    val textMuted = Color(0xFF8B9BB0)
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgDark)
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(cs.background)
     ) {
-        // Header Navigasi & Tab
+        // ── Header ──────────────────────────────────────────
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(cardDark)
+                    .background(cs.surfaceContainerHigh)
             ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali", tint = Color.White)
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(cardDark)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TabChip(
-                    selected = selectedTab == 0,
-                    label = if (canUseTexture) "Tekstur" else "Tekstur (Terkunci)",
-                    icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
-                    onClick = { selectedTab = 0 }
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = cs.onSurface
                 )
-                TabChip(
-                    selected = selectedTab == 1,
-                    label = "Mode Ringan",
-                    icon = Icons.Rounded.Bolt,
-                    onClick = { selectedTab = 1 }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Tekstur & Mode Ringan",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface
+                )
+                Text(
+                    text = selectedGameLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // Banner Status GPU / Kompatibilitas
-        compatInfo?.let { info ->
-            if (info.status != SupportStatus.FULL_SUPPORT) {
-                val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
-                    accentBlue
-                } else {
-                    Color(0xFFEF5350)
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = bannerColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = info.statusTitle,
-                            color = bannerColor,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = info.statusMessage,
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        )
+        // ── Tab (selebar layar) ─────────────────────────────
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(cs.surfaceContainerHigh)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TabChip(
+                modifier = Modifier.weight(1f),
+                selected = selectedTab == 0,
+                label = if (canUseTexture) "Tekstur" else "Tekstur (Terkunci)",
+                icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
+                onClick = { selectedTab = 0 }
+            )
+            TabChip(
+                modifier = Modifier.weight(1f),
+                selected = selectedTab == 1,
+                label = "Mode Ringan",
+                icon = Icons.Rounded.Bolt,
+                onClick = { selectedTab = 1 }
+            )
+        }
+
+        // ── Konten (scroll) ─────────────────────────────────
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Banner Status GPU / Kompatibilitas
+            compatInfo?.let { info ->
+                if (info.status != SupportStatus.FULL_SUPPORT) {
+                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
+                        cs.secondary
+                    } else {
+                        cs.error
                     }
-                }
-            }
-        }
-
-        if (selectedTab == 0) {
-            // === TAB 1: PENGATURAN TEKSTUR (TERKUNCI OTOMATIS DI GPU MALI) ===
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (canUseTexture) 1f else 0.45f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                InteractiveBeforeAfterPreview(
-                    levelIndex = sliderIndex.roundToInt(),
-                    sharpPixel = sharpPixel
-                )
-
-                Text("PRESET CEPAT", color = textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("Halus", "Retro", "Kotak Total", "Kustom").forEach { preset ->
-                        val isSelected = activePreset == preset
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) accentBlue else cardDark)
-                                .clickable(enabled = canUseTexture) {
-                                    activePreset = preset
-                                    when (preset) {
-                                        "Halus" -> { sliderIndex = 1f; sharpPixel = false; hardMipBoundary = false }
-                                        "Retro" -> { sliderIndex = 2f; sharpPixel = true; hardMipBoundary = false }
-                                        "Kotak Total" -> { sliderIndex = 3f; sharpPixel = true; hardMipBoundary = true }
-                                    }
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = bannerColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = preset,
-                                color = if (isSelected) Color.Black else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                text = info.statusTitle,
+                                color = bannerColor,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = info.statusMessage,
+                                color = cs.onSurface.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Detail Tekstur", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(currentLevel.label, color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-
-                Slider(
-                    value = sliderIndex,
-                    onValueChange = {
-                        sliderIndex = it
-                        activePreset = "Kustom"
-                    },
-                    enabled = canUseTexture,
-                    valueRange = 0f..4f,
-                    steps = 3,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = accentBlue,
-                        inactiveTrackColor = Color(0xFF1F2B3D)
-                    )
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TweakSwitchCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Piksel Tajam",
-                        desc = "Tepi tekstur kotak-kotak. Matikan untuk efek buram halus.",
-                        checked = sharpPixel,
-                        enabled = canUseTexture,
-                        onCheckedChange = { sharpPixel = it; activePreset = "Kustom" }
-                    )
-                    TweakSwitchCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Batas Jarak Tegas",
-                        desc = "Perpindahan detail dekat-jauh jadi patah-patah.",
-                        checked = hardMipBoundary,
-                        enabled = canUseTexture,
-                        onCheckedChange = { hardMipBoundary = it; activePreset = "Kustom" }
-                    )
-                }
             }
-        } else {
-            // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
-            Text("SKALA RESOLUSI RENDER", color = textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            LightModeScale.entries.forEach { scaleOption ->
-                val selected = selectedScale == scaleOption
-                Surface(
+
+            if (selectedTab == 0) {
+                // === TAB 1: PENGATURAN TEKSTUR (TERKUNCI OTOMATIS DI GPU MALI) ===
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = canUseLight) { selectedScale = scaleOption },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) accentBlue.copy(alpha = 0.16f) else cardDark,
-                    border = BorderStroke(1.dp, if (selected) accentBlue else Color(0xFF1F2B3D))
+                        .alpha(if (canUseTexture) 1f else 0.45f),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    InteractiveBeforeAfterPreview(
+                        levelIndex = sliderIndex.roundToInt(),
+                        sharpPixel = sharpPixel
+                    )
+
+                    // Preset cepat
+                    PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SectionLabel("Preset cepat")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Halus", "Retro", "Kotak Total", "Kustom").forEach { preset ->
+                                    val isSelected = activePreset == preset
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (isSelected) cs.primary
+                                                else cs.surfaceContainerHighest
+                                            )
+                                            .clickable(enabled = canUseTexture) {
+                                                activePreset = preset
+                                                when (preset) {
+                                                    "Halus" -> { sliderIndex = 1f; sharpPixel = false; hardMipBoundary = false }
+                                                    "Retro" -> { sliderIndex = 2f; sharpPixel = true; hardMipBoundary = false }
+                                                    "Kotak Total" -> { sliderIndex = 3f; sharpPixel = true; hardMipBoundary = true }
+                                                }
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = preset,
+                                            color = if (isSelected) cs.onPrimary else cs.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Detail tekstur + opsi
+                    PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Detail Tekstur",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    currentLevel.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.primary
+                                )
+                            }
+
+                            Slider(
+                                value = sliderIndex,
+                                onValueChange = {
+                                    sliderIndex = it
+                                    activePreset = "Kustom"
+                                },
+                                enabled = canUseTexture,
+                                valueRange = 0f..4f,
+                                steps = 3,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = cs.primary,
+                                    activeTrackColor = cs.primary,
+                                    inactiveTrackColor = cs.surfaceContainerHighest
+                                )
+                            )
+
+                            HorizontalDivider(
+                                color = cs.outline.copy(alpha = 0.35f),
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+
+                            TweakSwitchRow(
+                                title = "Piksel Tajam",
+                                desc = "Tepi tekstur kotak-kotak. Matikan untuk efek buram halus.",
+                                checked = sharpPixel,
+                                enabled = canUseTexture,
+                                onCheckedChange = { sharpPixel = it; activePreset = "Kustom" }
+                            )
+                            TweakSwitchRow(
+                                title = "Batas Jarak Tegas",
+                                desc = "Perpindahan detail dekat-jauh jadi patah-patah.",
+                                checked = hardMipBoundary,
+                                enabled = canUseTexture,
+                                onCheckedChange = { hardMipBoundary = it; activePreset = "Kustom" }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
+                SectionLabel("Skala resolusi render")
+                LightModeScale.entries.forEach { scaleOption ->
+                    val selected = selectedScale == scaleOption
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canUseLight) { selectedScale = scaleOption },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) cs.primary.copy(alpha = 0.10f) else cs.surfaceContainerHigh,
+                        border = BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) cs.primary else cs.outline.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    scaleOption.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    scaleOption.desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            RadioButton(
+                                selected = selected,
+                                enabled = canUseLight,
+                                onClick = { selectedScale = scaleOption },
+                                colors = RadioButtonDefaults.colors(selectedColor = cs.primary)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── Target game (satu kartu: pilih + aktifkan) ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.secondary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SectionLabel("Target game")
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasBothFreeFire) {
+                            val bothSelected =
+                                selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet()
+                            TargetChip(
+                                label = "FF + FF MAX",
+                                selected = bothSelected,
+                                onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
+                            )
+                        }
+                        targetOptions.forEach { option ->
+                            TargetChip(
+                                label = option.appName,
+                                selected = selectedPackages.size == 1 &&
+                                    selectedPackages.first() == option.packageName,
+                                onClick = { selectedPackages = listOf(option.packageName) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(scaleOption.label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(scaleOption.desc, color = textMuted, fontSize = 12.sp)
+                            Text(
+                                selectedGameLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                "Aktifkan untuk $selectedGameLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
                         }
-                        RadioButton(
-                            selected = selected,
-                            enabled = canUseLight,
-                            onClick = { selectedScale = scaleOption },
-                            colors = RadioButtonDefaults.colors(selectedColor = accentBlue)
+                        Switch(
+                            checked = enableForTargetGame,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { enableForTargetGame = it },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
                         )
                     }
                 }
             }
-        }
 
-        // Info Catatan
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("• Diubah waktu lagi main? Tutup game lalu buka lagi.", color = textMuted, fontSize = 11.sp)
-            Text("• Paling kelihatan kalau grafis game di setelan paling rendah.", color = textMuted, fontSize = 11.sp)
-        }
-
-        // Pilih Target Game (FF ori, FF MAX, atau keduanya)
-        Text("Target Game", color = textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (hasBothFreeFire) {
-                val bothSelected = selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet()
-                TargetChip(
-                    label = "FF + FF MAX",
-                    selected = bothSelected,
-                    accent = accentBlue,
-                    cardColor = cardDark,
-                    onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
+            // Info catatan
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "• Diubah waktu lagi main? Tutup game lalu buka lagi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Text(
+                    "• Paling kelihatan kalau grafis game di setelan paling rendah.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
                 )
             }
-            targetOptions.forEach { option ->
-                TargetChip(
-                    label = option.appName,
-                    selected = selectedPackages.size == 1 && selectedPackages.first() == option.packageName,
-                    accent = accentBlue,
-                    cardColor = cardDark,
-                    onClick = { selectedPackages = listOf(option.packageName) }
-                )
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
-        // Kartu Target Game
+        // ── Bar aksi tetap di bawah (tidak ikut ter-scroll) ──
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = cardDark,
-            border = BorderStroke(1.dp, Color(0xFF1F2B3D))
+            modifier = Modifier.fillMaxWidth(),
+            color = cs.surfaceContainerLow,
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column {
-                    Text(selectedGameLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Aktifkan untuk $selectedGameLabel", color = textMuted, fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = {
+                        sliderIndex = 0f
+                        sharpPixel = false
+                        hardMipBoundary = false
+                        selectedScale = LightModeScale.NORMAL
+                        activePreset = "Kustom"
+                        val resetCmds = if (canUseTexture) {
+                            TextureTweakManager.buildTextureCommands(selectedPackages, 0f, false, false, 1.0f)
+                        } else {
+                            TextureTweakManager.buildLightModeCommands(selectedPackages, 1.0f)
+                        }
+                        onExecuteShellCommands(resetCmds, false)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, cs.outline)
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = cs.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset ke Asli", color = cs.onSurface, fontSize = 13.sp, maxLines = 1)
                 }
-                Switch(
-                    checked = enableForTargetGame,
+
+                Button(
+                    onClick = {
+                        val cmds = if (!canUseTexture || selectedTab == 1) {
+                            // Khusus GPU Mali / Mode Ringan: hanya jalankan downscale resolusi game
+                            val scale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                            TextureTweakManager.buildLightModeCommands(selectedPackages, scale)
+                        } else {
+                            val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
+                            TextureTweakManager.buildTextureCommands(
+                                packageNames = selectedPackages,
+                                lodBias = effectiveLevel.lodBias,
+                                sharpPixel = enableForTargetGame && sharpPixel,
+                                hardMipBoundary = enableForTargetGame && hardMipBoundary,
+                                renderScale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                            )
+                        }
+                        onExecuteShellCommands(cmds, true)
+                    },
                     enabled = isCurrentTabAllowed,
-                    onCheckedChange = { enableForTargetGame = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = accentBlue)
-                )
-            }
-        }
-
-        // Tombol Reset ke Asli & Simpan
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    sliderIndex = 0f
-                    sharpPixel = false
-                    hardMipBoundary = false
-                    selectedScale = LightModeScale.NORMAL
-                    activePreset = "Kustom"
-                    val resetCmds = if (canUseTexture) {
-                        TextureTweakManager.buildTextureCommands(selectedPackages, 0f, false, false, 1.0f)
-                    } else {
-                        TextureTweakManager.buildLightModeCommands(selectedPackages, 1.0f)
-                    }
-                    onExecuteShellCommands(resetCmds, false)
-                },
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF28374D))
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Reset ke Asli", color = Color.White, fontSize = 13.sp)
-            }
-
-            Button(
-                onClick = {
-                    val cmds = if (!canUseTexture || selectedTab == 1) {
-                        // Khusus GPU Mali / Mode Ringan: hanya jalankan downscale resolusi game
-                        val scale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
-                        TextureTweakManager.buildLightModeCommands(selectedPackages, scale)
-                    } else {
-                        val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
-                        TextureTweakManager.buildTextureCommands(
-                            packageNames = selectedPackages,
-                            lodBias = effectiveLevel.lodBias,
-                            sharpPixel = enableForTargetGame && sharpPixel,
-                            hardMipBoundary = enableForTargetGame && hardMipBoundary,
-                            renderScale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
-                        )
-                    }
-                    onExecuteShellCommands(cmds, true)
-                },
-                enabled = isCurrentTabAllowed,
-                modifier = Modifier.weight(1.3f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accentBlue)
-            ) {
-                Text(
-                    text = if (isCurrentTabAllowed) "Simpan" else "Gunakan Mode Ringan",
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary
+                    )
+                ) {
+                    Text(
+                        text = if (isCurrentTabAllowed) "Simpan" else "Gunakan Mode Ringan",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Komponen kecil
+// ─────────────────────────────────────────────────────────────
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
 private fun TargetChip(
     label: String,
     selected: Boolean,
-    accent: Color,
-    cardColor: Color,
     onClick: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) accent else cardColor,
-        border = BorderStroke(1.dp, if (selected) accent else Color(0xFF1F2B3D))
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) cs.primary else cs.surfaceContainerHighest,
+        border = BorderStroke(1.dp, if (selected) cs.primary else cs.outline.copy(alpha = 0.5f))
     ) {
         Text(
             text = label,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            color = if (selected) Color.Black else Color.White,
+            color = if (selected) cs.onPrimary else cs.onSurface,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             maxLines = 1
@@ -574,66 +690,69 @@ private fun TargetChip(
 
 @Composable
 private fun TabChip(
+    modifier: Modifier = Modifier,
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val contentColor = if (selected) cs.onPrimary else cs.onSurfaceVariant
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0xFF7CC6FE) else Color.Transparent)
+            .background(if (selected) cs.primary else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) Color.Black else Color(0xFF8B9BB0),
-            modifier = Modifier.size(15.dp)
+            tint = contentColor,
+            modifier = Modifier.size(16.dp)
         )
         Text(
             text = label,
-            color = if (selected) Color.Black else Color(0xFF8B9BB0),
+            color = contentColor,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun TweakSwitchCard(
-    modifier: Modifier = Modifier,
+private fun TweakSwitchRow(
     title: String,
     desc: String,
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF111822))
-            .border(1.dp, Color(0xFF1F2B3D), RoundedCornerShape(14.dp))
-            .padding(12.dp)
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Switch(
-                checked = checked,
-                enabled = enabled,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF7CC6FE))
-            )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+            Text(desc, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(desc, color = Color(0xFF8B9BB0), fontSize = 11.sp, lineHeight = 14.sp)
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = cs.primary,
+                checkedThumbColor = cs.onPrimary
+            )
+        )
     }
 }
 
@@ -651,7 +770,7 @@ private fun InteractiveBeforeAfterPreview(
             .fillMaxWidth()
             .height(155.dp)
             .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, Color(0xFF233042), RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .pointerInput(Unit) {
                 detectDragGestures { change, _ ->
                     change.consume()

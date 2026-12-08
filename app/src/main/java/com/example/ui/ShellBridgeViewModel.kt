@@ -505,26 +505,28 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun startAutoAdbConnection() {
-        if (adbClient.connectionState.value is AdbConnectionState.Connected) {
-            return
-        }
+        if (adbClient.connectionState.value is AdbConnectionState.Connected) return
+
         viewModelScope.launch {
             _isConnectingDialog.value = true
             try {
-                // Pastikan discovery berjalan tanpa memutus sesi discovery yang sedang aktif
-                if (!mdnsDiscovery.isDiscovering.value) {
-                    mdnsDiscovery.startDiscovery()
-                }
+                val context = getApplication<android.app.Application>()
+                val adbWifiEnabled = runCatching {
+                    Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0)
+                }.getOrDefault(0)
+
+                // Restart discovery bersih agar NsdManager memicu onServiceFound ulang
+                mdnsDiscovery.stopDiscovery()
+                delay(150L)
+                mdnsDiscovery.startDiscovery()
 
                 var activePort: Int? = null
                 var waited = 0
-                while (activePort == null && waited < 4000) {
-                    // Jika auto-reconnect sudah berhasil menyambungkan di latar belakang, hentikan loop
-                    if (adbClient.connectionState.value is AdbConnectionState.Connected) {
-                        return@launch
-                    }
 
-                    // 1. Cek port aktif dari hasil mDNS saat ini
+                while (activePort == null && waited < 5000) {
+                    if (adbClient.connectionState.value is AdbConnectionState.Connected) return@launch
+
+                    // 1. Cek hasil mDNS terbaru
                     val candidates = mdnsDiscovery.services.value.filter {
                         it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
                     }
@@ -535,9 +537,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
 
-                    // 2. Fallback: cek port terakhir yang disimpan AdbPairingService / Preferences
+                    // 2. Cek port tersimpan dari sesi pairing/koneksi sebelumnya
                     if (activePort == null) {
-                        val savedPort = getApplication<android.app.Application>()
+                        val savedPort = context
                             .getSharedPreferences("mizzx_adb_prefs", android.content.Context.MODE_PRIVATE)
                             .getInt("last_connect_port", 0)
                         if (savedPort > 0 && mdnsDiscovery.isEndpointReachable("127.0.0.1", savedPort)) {
@@ -545,22 +547,24 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
 
+                    // 3. Fallback pemindaian cepat socket lokal jika mDNS terlambat merespons
+                    if (activePort == null && waited >= 1500) {
+                        activePort = mdnsDiscovery.findLocalAdbConnectPort()
+                    }
+
                     if (activePort == null) {
-                        delay(250L)
-                        waited += 250
+                        delay(300L)
+                        waited += 300
                     }
                 }
 
-                // Cek sekali lagi sebelum memutuskan gagal
-                if (adbClient.connectionState.value is AdbConnectionState.Connected) {
-                    return@launch
-                }
+                if (adbClient.connectionState.value is AdbConnectionState.Connected) return@launch
 
                 if (activePort != null) {
                     connectToAdb("127.0.0.1", activePort)
                 } else {
                     _snackbarEvents.tryEmit(
-                        "Layanan Debugging nirkabel tidak ditemukan. Pastikan sakelar Debugging nirkabel aktif."
+                        "Layanan Debugging nirkabel tidak ditemukan. Coba matikan lalu nyalakan ulang sakelar Debugging nirkabel."
                     )
                 }
             } finally {

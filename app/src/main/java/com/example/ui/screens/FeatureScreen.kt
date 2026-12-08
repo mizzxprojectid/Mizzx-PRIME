@@ -73,7 +73,10 @@ import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsSourceMode
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
-import com.example.ui.components.SmartSwitchDpiCard
+import com.example.optimizer.TouchBoostConfig
+import com.example.ui.components.SmartSwitchDpiSection
+import com.example.ui.components.TouchBoostSection
+import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
 import com.example.ui.components.FpsMiniSparkline
@@ -143,6 +146,8 @@ fun FeatureScreen(
     var showTextureMenu by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val isBridgeReady = isAdbConnected || isShizukuReady
+    var touchBoostConfig by remember { mutableStateOf(TouchBoostConfig()) }
+    var frozenPackages by remember { mutableStateOf(emptySet<String>()) }
 
     val selectedGame = installedApps.firstOrNull { it.appName == activeTurboGameName }
         ?: installedApps.firstOrNull()
@@ -233,9 +238,9 @@ fun FeatureScreen(
                                 )
                             }
                             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                SmartSwitchDpiCard(
-                                    targetLabel = if (preferences.pinnedGamePackages.isEmpty()) {
-                                        "Otomatis: Free Fire & FF MAX"
+                                SmartSwitchDpiSection(
+                                    targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
+                                        "Free Fire & FF MAX"
                                     } else {
                                         "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
                                     },
@@ -243,43 +248,25 @@ fun FeatureScreen(
                                     profile = preferences.smartSwitch,
                                     onProfileChange = onSmartSwitchProfileChange,
                                     onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
-                                    onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
-                                    isAutoWatcherReady = isGameTurboRunning && hasUsageStatsPermission,
-                                    readShell = onRunSingleShellCommand
+                                    onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
                                 )
                             }
-                            GameOptimizerScreen(
-                                isBridgeReady = isBridgeReady,
-                                privilegeLabel = when {
-                                    isAdbConnected -> "Wireless ADB"
-                                    isShizukuReady -> "Shizuku Privileged"
-                                    else -> "Belum Siap"
-                                },
-                                telemetry = gameTelemetry,
-                                installedGames = installedApps,
-                                selectedPreset = optimizerPreset,
-                                selectedModules = optimizerSelectedModules,
-                                targetPackages = optimizerTargetPackages,
-                                previewTweaks = optimizerPreviewItems,
-                                isExecuting = isOptimizerExecuting,
-                                progressEvent = optimizerProgressEvent,
-                                runSummary = optimizerRunSummary,
-                                backups = optimizerBackups,
-                                logs = optimizerLogs,
-                                benchmarks = optimizerBenchmarks,
-                                isBenchmarking = isBenchmarking,
-                                benchmarkProgressText = benchmarkProgressText,
-                                onSelectPreset = onSelectOptimizerPreset,
-                                onToggleModule = onToggleOptimizerModule,
-                                onToggleTargetPackage = onToggleOptimizerTargetPackage,
-                                onSelectAllPackages = onSelectAllOptimizerPackages,
-                                onClearPackages = onClearOptimizerPackages,
-                                onPreparePreview = onPrepareOptimizerPreview,
-                                onStartOptimization = onStartOptimization,
-                                onRestoreAllBackups = onRestoreAllOptimizerBackups,
-                                onRunBenchmark = onRunBenchmark,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                TouchBoostSection(
+                                    isShellConnected = isBridgeReady,
+                                    config = touchBoostConfig,
+                                    onConfigChange = { touchBoostConfig = it },
+                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                                )
+                            }
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                BackgroundAppFreezerSection(
+                                    isShellConnected = isBridgeReady,
+                                    frozenPackages = frozenPackages,
+                                    onFrozenPackagesChange = { frozenPackages = it },
+                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                                )
+                            }
                         }
                     }
                     else -> {

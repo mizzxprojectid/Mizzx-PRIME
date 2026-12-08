@@ -243,7 +243,8 @@ private fun HistoryLogCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = log.output,
+                        // Batasi agar output sangat panjang tidak membebani layout
+                        text = if (log.output.length > 6000) log.output.take(6000) + "\n… (dipotong)" else log.output,
                         style = TextStyle(
                             fontFamily = MonoFontFamily,
                             fontSize = 11.sp,

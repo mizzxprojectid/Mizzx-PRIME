@@ -94,6 +94,7 @@ import com.example.ui.navigation.ConnectRoute
 import com.example.ui.navigation.FeatureRoute
 import com.example.ui.navigation.GameSpaceRoute
 import com.example.ui.navigation.HistoryRoute
+import com.example.ui.navigation.OptimizerRoute
 import com.example.ui.navigation.ProductsRoute
 import com.example.ui.navigation.ScriptsRoute
 import com.example.ui.navigation.SettingsRoute
@@ -104,6 +105,16 @@ import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.FeatureScreen
 import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.OptimizerScreen
+import com.example.ui.screens.DeviceStatusCard
+import com.example.ui.screens.PresetSelectionCard
+import com.example.ui.screens.ModuleToggleCard
+import com.example.ui.screens.TargetGamesCard
+import com.example.ui.screens.PreviewAndExecuteCard
+import com.example.ui.screens.BackupManagerSection
+import com.example.ui.screens.BenchmarkSection
+import com.example.optimizer.model.OptimizerModule
+import com.example.optimizer.model.OptimizerPreset
 import com.example.stats.UserStats
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
@@ -528,11 +539,102 @@ fun ShellBridgeApp(
                         ProductsScreen(onBack = { navController.popBackStack() })
                     }
 
-                    composable<HistoryRoute> {
+                    composable<OptimizerRoute> {
+                        val gameTelemetry by viewModel.gameTelemetry.collectAsStateWithLifecycle()
+                        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+                        val optimizerPreset by viewModel.optimizerPreset.collectAsStateWithLifecycle()
+                        val optimizerSelectedModules by viewModel.optimizerSelectedModules.collectAsStateWithLifecycle()
+                        val optimizerTargetPackages by viewModel.optimizerTargetPackages.collectAsStateWithLifecycle()
+                        val optimizerPreviewItems by viewModel.optimizerPreviewItems.collectAsStateWithLifecycle()
+                        val isOptimizerExecuting by viewModel.isOptimizerExecuting.collectAsStateWithLifecycle()
+                        val optimizerProgressEvent by viewModel.optimizerProgressEvent.collectAsStateWithLifecycle()
+                        val optimizerRunSummary by viewModel.optimizerRunSummary.collectAsStateWithLifecycle()
+                        val optimizerBackups by viewModel.optimizerBackups.collectAsStateWithLifecycle()
+                        val optimizerLogs by viewModel.optimizerLogs.collectAsStateWithLifecycle()
+                        val optimizerBenchmarks by viewModel.optimizerBenchmarks.collectAsStateWithLifecycle()
+                        val isBenchmarking by viewModel.isBenchmarking.collectAsStateWithLifecycle()
+                        val benchmarkProgressText by viewModel.benchmarkProgressText.collectAsStateWithLifecycle()
                         val logs by viewModel.logs.collectAsStateWithLifecycle()
-                        HistoryScreen(
-                            logs = logs,
-                            onClearHistory = viewModel::clearHistory
+                        val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+                        val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+
+                        val isBridgeReady = connectionState is AdbConnectionState.Connected || shizukuStatus.isReady
+                        val privilegeLabel = when {
+                            connectionState is AdbConnectionState.Connected -> "Wireless ADB"
+                            shizukuStatus.isReady -> "Shizuku Privileged"
+                            else -> "Belum Siap"
+                        }
+
+                        var searchQuery by remember { mutableStateOf("") }
+                        val filteredGames = remember(installedApps, searchQuery) {
+                            if (searchQuery.isBlank()) installedApps
+                            else installedApps.filter {
+                                it.appName.contains(searchQuery, ignoreCase = true) ||
+                                it.packageName.contains(searchQuery, ignoreCase = true)
+                            }
+                        }
+
+                        OptimizerScreen(
+                            backupCount = optimizerBackups.size,
+                            optimizerTabContent = {
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    DeviceStatusCard(
+                                        isBridgeReady = isBridgeReady,
+                                        privilegeLabel = privilegeLabel,
+                                        telemetry = gameTelemetry
+                                    )
+                                    PresetSelectionCard(
+                                        selectedPreset = optimizerPreset,
+                                        onSelectPreset = viewModel::setOptimizerPreset
+                                    )
+                                    ModuleToggleCard(
+                                        selectedModules = optimizerSelectedModules,
+                                        onToggleModule = viewModel::toggleOptimizerModule
+                                    )
+                                    TargetGamesCard(
+                                        allGames = installedApps,
+                                        filteredGames = filteredGames,
+                                        targetPackages = optimizerTargetPackages,
+                                        searchQuery = searchQuery,
+                                        onSearchChange = { searchQuery = it },
+                                        onToggleTargetPackage = viewModel::toggleOptimizerTargetPackage,
+                                        onSelectAllPackages = viewModel::selectAllOptimizerPackages,
+                                        onClearPackages = viewModel::clearOptimizerPackages
+                                    )
+                                    PreviewAndExecuteCard(
+                                        isBridgeReady = isBridgeReady,
+                                        selectedPreset = optimizerPreset,
+                                        previewTweaks = optimizerPreviewItems,
+                                        isExecuting = isOptimizerExecuting,
+                                        progressEvent = optimizerProgressEvent,
+                                        runSummary = optimizerRunSummary,
+                                        onPreparePreview = viewModel::prepareOptimizerPreview,
+                                        onStartClick = viewModel::startOptimizerRun,
+                                        onRestoreAllClick = viewModel::restoreAllOptimizerBackups
+                                    )
+                                }
+                            },
+                            cadanganTabContent = {
+                                BackupManagerSection(
+                                    backups = optimizerBackups,
+                                    onRestoreAllClick = viewModel::restoreAllOptimizerBackups
+                                )
+                            },
+                            benchmarkTabContent = {
+                                BenchmarkSection(
+                                    installedGames = installedApps,
+                                    benchmarks = optimizerBenchmarks,
+                                    isBenchmarking = isBenchmarking,
+                                    benchmarkProgressText = benchmarkProgressText,
+                                    onRunBenchmark = viewModel::runBenchmarkTest
+                                )
+                            },
+                            riwayatTabContent = {
+                                HistoryScreen(
+                                    logs = logs,
+                                    onClearHistory = viewModel::clearHistory
+                                )
+                            }
                         )
                     }
 

@@ -18,6 +18,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import com.example.ui.theme.PrimeBadge
+import com.example.ui.theme.PrimeCard
+import com.example.ui.theme.PrimeGold
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,11 +68,9 @@ fun LicenseProfileCard(modifier: Modifier = Modifier) {
     val daysLeft = info.daysLeft(now)
     val expiringSoon = daysLeft != null && daysLeft <= 3
 
-    Card(
+    PrimeCard(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        accent = PrimeGold
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -79,7 +80,7 @@ fun LicenseProfileCard(modifier: Modifier = Modifier) {
                 Icon(
                     imageVector = Icons.Filled.VerifiedUser,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = PrimeGold,
                     modifier = Modifier.size(28.dp)
                 )
                 Spacer(Modifier.width(12.dp))
@@ -95,6 +96,7 @@ fun LicenseProfileCard(modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                PrimeBadge(info.tier.label)
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))

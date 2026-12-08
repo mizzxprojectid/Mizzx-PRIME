@@ -35,6 +35,8 @@ data class DiscoveredAdbService(
 class AdbMdnsDiscovery(context: Context) {
 
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+    private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
     private val resolveExecutor = Executors.newSingleThreadExecutor()
 
     private val discoveredMap = ConcurrentHashMap<String, DiscoveredAdbService>()
@@ -62,6 +64,15 @@ class AdbMdnsDiscovery(context: Context) {
     fun startDiscovery() {
         if (_isDiscovering.value) return
         _isDiscovering.value = true
+
+        runCatching {
+            if (multicastLock == null) {
+                multicastLock = wifiManager?.createMulticastLock("mizzx_adb_mdns")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            multicastLock?.acquire()
+        }
 
         connectListener = createDiscoveryListener(DiscoveredAdbService.ServiceKind.TLS_CONNECT)
         pairingListener = createDiscoveryListener(DiscoveredAdbService.ServiceKind.TLS_PAIRING)
@@ -95,6 +106,10 @@ class AdbMdnsDiscovery(context: Context) {
         isResolvingLegacy.set(false)
         discoveredMap.clear()
         publishList()
+
+        runCatching {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        }
     }
 
     /**
@@ -248,5 +263,43 @@ class AdbMdnsDiscovery(context: Context) {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun findLocalAdbConnectPort(): Int? {
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(32)
+        val foundPort = java.util.concurrent.atomic.AtomicInteger(-1)
+        val latch = java.util.concurrent.CountDownLatch(20000)
+
+        for (port in 30000..49999) {
+            if (foundPort.get() != -1) {
+                latch.countDown()
+                continue
+            }
+            executor.submit {
+                try {
+                    if (foundPort.get() == -1) {
+                        Socket().use { socket ->
+                            socket.connect(InetSocketAddress("127.0.0.1", port), 25)
+                            if (foundPort.compareAndSet(-1, port)) {
+                                // Port found
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+
+        try {
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        } finally {
+            executor.shutdownNow()
+        }
+
+        val result = foundPort.get()
+        return if (result != -1) result else null
     }
 }

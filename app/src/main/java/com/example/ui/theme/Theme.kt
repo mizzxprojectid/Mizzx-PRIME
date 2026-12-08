@@ -14,42 +14,55 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = MintPrimary,
-    onPrimary = MintOnPrimary,
-    primaryContainer = MintContainer,
-    onPrimaryContainer = MintOnContainer,
-    secondary = CyanSecondary,
-    onSecondary = CyanOnSecondary,
-    secondaryContainer = CyanContainer,
-    onSecondaryContainer = CyanOnContainer,
-    tertiary = AmberTertiary,
-    onTertiary = AmberOnTertiary,
-    tertiaryContainer = AmberContainer,
-    onTertiaryContainer = AmberOnContainer,
-    background = ObsidianBackground,
+    primary = NeonRed,
+    onPrimary = NeonRedOn,
+    primaryContainer = NeonRedContainer,
+    onPrimaryContainer = NeonRedOnContainer,
+
+    secondary = NeonCyan,
+    onSecondary = NeonCyanOn,
+    // Sengaja merah gelap: indikator NavigationBar / chip terpilih
+    // memakai secondaryContainer, jadi tampil merah (bukan cyan).
+    secondaryContainer = NeonRedContainer,
+    onSecondaryContainer = NeonRedOnContainer,
+
+    tertiary = NeonAmber,
+    onTertiary = NeonAmberOn,
+    tertiaryContainer = NeonAmberContainer,
+    onTertiaryContainer = NeonAmberOnContainer,
+
+    background = PrimeBlack,
     onBackground = TextPrimaryDark,
-    surface = SlateSurface,
+    surface = PrimeSurface,
     onSurface = TextPrimaryDark,
-    surfaceVariant = SlateSurfaceVariant,
+    surfaceVariant = PrimeSurfaceMid,
     onSurfaceVariant = TextSecondaryDark,
-    surfaceContainerHigh = SlateSurfaceHigh,
-    outline = SlateOutline,
-    outlineVariant = SlateSurfaceHigh,
-    error = CoralError,
-    onError = CoralOnError,
-    errorContainer = CoralContainer,
-    onErrorContainer = CoralOnContainer
+    surfaceTint = NeonRed,
+
+    surfaceContainerLowest = PrimeSurfaceLowest,
+    surfaceContainerLow = PrimeSurfaceLow,
+    surfaceContainer = PrimeSurfaceMid,
+    surfaceContainerHigh = PrimeSurfaceHigh,
+    surfaceContainerHighest = PrimeSurfaceHighest,
+
+    outline = PrimeOutline,
+    outlineVariant = PrimeOutlineSoft,
+
+    error = ErrorDark,
+    onError = ErrorOnDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = ErrorOnContainerDark
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = EmeraldPrimaryLight,
+    primary = RedPrimaryLight,
     onPrimary = Color.White,
-    primaryContainer = EmeraldContainerLight,
-    onPrimaryContainer = EmeraldOnContainerLight,
-    secondary = SkySecondaryLight,
+    primaryContainer = RedContainerLight,
+    onPrimaryContainer = RedOnContainerLight,
+    secondary = CyanSecondaryLight,
     onSecondary = Color.White,
-    secondaryContainer = SkyContainerLight,
-    onSecondaryContainer = SkyOnContainerLight,
+    secondaryContainer = RedContainerLight,
+    onSecondaryContainer = RedOnContainerLight,
     tertiary = AmberTertiaryLight,
     onTertiary = Color.White,
     tertiaryContainer = AmberContainerLight,
@@ -67,10 +80,13 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = OnErrorContainerLight
 )
 
+// Sudut lebih tegas dari sebelumnya (10/16/22) → terasa lebih "tajam"
 val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable

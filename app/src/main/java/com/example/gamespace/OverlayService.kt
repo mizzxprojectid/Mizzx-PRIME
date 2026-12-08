@@ -79,16 +79,16 @@ class OverlayService : Service() {
         private const val LOW_BATTERY = 15
 
         private const val MAX_OUTPUT_CHARS = 12_000
-        private val RED = Color.parseColor("#FF2342")
-        private val GOLD = Color.parseColor("#FFB020")
-        private val CYAN = Color.parseColor("#38BDF8")
-        private val GREEN = Color.parseColor("#2EE59D")
-        private val SIDEBAR_BG = Color.argb(232, 11, 14, 21)
-        private val HANDLE_BG = Color.argb(185, 11, 14, 21)
-        private val CARD_BG = Color.argb(195, 20, 26, 38)
-        private val FIELD_BG = Color.argb(190, 14, 18, 27)
-        private val CHIP_BG = Color.argb(200, 26, 34, 48)
-        private val MUTED = Color.parseColor("#94A3B8")
+        private val RED = Color.parseColor("#FF3D5A")
+        private val GOLD = Color.parseColor("#FF9A3D")
+        private val CYAN = Color.parseColor("#22E5FF")
+        private val GREEN = Color.parseColor("#3DFFA2")
+        private val SIDEBAR_BG = Color.argb(232, 10, 10, 12)
+        private val HANDLE_BG = Color.argb(185, 10, 10, 12)
+        private val CARD_BG = Color.argb(195, 22, 22, 28)
+        private val FIELD_BG = Color.argb(190, 14, 14, 18)
+        private val CHIP_BG = Color.argb(200, 29, 29, 36)
+        private val MUTED = Color.parseColor("#9B9BA8")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -252,7 +252,7 @@ class OverlayService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadii = radii
             setColor(if (expanded) SIDEBAR_BG else HANDLE_BG)
-            setStroke(dp(1), if (expanded) Color.argb(190, 255, 35, 66) else Color.argb(210, 255, 176, 32))
+            setStroke(dp(1), if (expanded) Color.argb(190, 255, 61, 90) else Color.argb(210, 255, 154, 61))
         }
     }
 
@@ -267,7 +267,7 @@ class OverlayService : Service() {
         setPadding(dp(7), dp(6), dp(7), dp(6))
         background = roundedBg(
             CHIP_BG, 8,
-            if (danger) Color.argb(195, 255, 35, 66) else Color.argb(85, 148, 163, 184)
+            if (danger) Color.argb(195, 255, 61, 90) else Color.argb(85, 155, 155, 168)
         )
         setOnClickListener { onClick() }
     }
@@ -359,7 +359,7 @@ class OverlayService : Service() {
         // Kartu Telemetri Real-Time
         val telemetryCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(CARD_BG, 10, Color.argb(90, 255, 176, 32))
+            background = roundedBg(CARD_BG, 10, Color.argb(90, 255, 154, 61))
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         val stats = TextView(ctx).apply {
@@ -502,7 +502,7 @@ class OverlayService : Service() {
         termBoxView = termBox
 
         val outTv = TextView(ctx).apply {
-            setTextColor(Color.parseColor("#F0ECED"))
+            setTextColor(Color.parseColor("#F2F2F5"))
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(false)
@@ -955,7 +955,7 @@ class OverlayService : Service() {
             view.background = roundedBg(
                 if (active) activeColor else CHIP_BG,
                 8,
-                if (active) activeColor else Color.argb(85, 148, 163, 184)
+                if (active) activeColor else Color.argb(85, 155, 155, 168)
             )
         }
 

@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.GamePerformanceProfile
+import com.example.ui.theme.ShellBridgeTheme
 import com.example.data.ShellPackageLoader
 import com.example.ffsensi.model.FreeFirePackages
 import com.example.ffsensi.ui.SensiCalibratorDialog
@@ -149,13 +150,13 @@ class AdsManager(private val a: Activity) {
 }
 
 // ---------- Warna & konstanta tampilan PRIME ----------
-private val PBg = Color(0xFF0e0c0d)
-private val PCard = Color(0xFF181416)
-private val PCardHi = Color(0xFF211b1e)
-private val PLine = Color(0xFF2e2629)
-private val PText = Color(0xFFf2eeee)
-private val PMuted = Color(0xFF9a8f92)
-private val PRed = Color(0xFFff2342)
+private val PBg = Color(0xFF0A0A0C)
+private val PCard = Color(0xFF121216)
+private val PCardHi = Color(0xFF1D1D24)
+private val PLine = Color(0xFF2E2E38)
+private val PText = Color(0xFFF2F2F5)
+private val PMuted = Color(0xFF9B9BA8)
+private val PRed = Color(0xFFFF3D5A)
 
 val PROFILES = mapOf(
     "Hemat" to "Batasi 60 FPS dan turunkan suhu. Baterai lebih awet.",
@@ -207,7 +208,7 @@ class GameSpaceMainActivity : ComponentActivity() {
         ads = AdsManager(this).also { it.load() }
         val energy = EnergyManager(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFF2342), surface = Color(0xFF181416), background = Color(0xFF0e0c0d))) {
+            ShellBridgeTheme(darkTheme = true) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     GameSpaceAppContainer(this@GameSpaceMainActivity, energy)
                 }
@@ -477,21 +478,21 @@ fun HomeScreen(energy: EnergyManager, onLaunch: () -> Unit, onWatchAd: () -> Uni
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Mizzx PRIME", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFf2eeee))
-            TextButton(onClick = onBackToMain) { Text("Keluar App", color = Color(0xFFff2342)) }
+            Text("Mizzx PRIME", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF2F2F5))
+            TextButton(onClick = onBackToMain) { Text("Keluar App", color = Color(0xFFFF3D5A)) }
         }
-        Text("Selamat datang kembali", color = Color(0xFF9a8f92), fontSize = 14.sp)
+        Text("Selamat datang kembali", color = Color(0xFF9B9BA8), fontSize = 14.sp)
 
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF181416)),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF121216)),
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, Color(0xFF2e2629), RoundedCornerShape(16.dp))
+                .border(1.dp, Color(0xFF2E2E38), RoundedCornerShape(16.dp))
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("GAME PRIME", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFf2eeee))
-                Text("Mode khusus untuk main game. Performa maksimal, notifikasi diam, dan pengaturan siap pakai.", color = Color(0xFF9a8f92), fontSize = 13.sp)
+                Text("GAME PRIME", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF2F2F5))
+                Text("Mode khusus untuk main game. Performa maksimal, notifikasi diam, dan pengaturan siap pakai.", color = Color(0xFF9B9BA8), fontSize = 13.sp)
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(MAXE) { i ->
@@ -500,21 +501,21 @@ fun HomeScreen(energy: EnergyManager, onLaunch: () -> Unit, onWatchAd: () -> Uni
                                 .weight(1f)
                                 .height(12.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (i < energy.e) Color(0xFFff2342) else Color(0xFF2a2225))
+                                .background(if (i < energy.e) Color(0xFFFF3D5A) else Color(0xFF25252D))
                         )
                     }
                 }
                 Text(
                     if (energy.e >= MAXE) "Energi penuh ${energy.e}/$MAXE" else "Energi ${energy.e}/$MAXE, +1 dalam ${left / 60}:${"%02d".format(left % 60)}",
-                    color = Color(0xFF9a8f92), fontSize = 12.sp
+                    color = Color(0xFF9B9BA8), fontSize = 12.sp
                 )
 
-                Text("Satu kali Launch memakai 1 energi. Energi habis? Tonton iklan untuk +1.", color = Color(0xFF9a8f92), fontSize = 12.sp)
+                Text("Satu kali Launch memakai 1 energi. Energi habis? Tonton iklan untuk +1.", color = Color(0xFF9B9BA8), fontSize = 12.sp)
 
                 Button(
                     enabled = energy.e >= 1,
                     onClick = { if (energy.spend()) onLaunch() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFff2342)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3D5A)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (energy.e >= 1) "Launch" else "Energi habis", fontWeight = FontWeight.Bold)
@@ -523,8 +524,8 @@ fun HomeScreen(energy: EnergyManager, onLaunch: () -> Unit, onWatchAd: () -> Uni
                 if (energy.e < MAXE) {
                     OutlinedButton(
                         onClick = onWatchAd,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFf2eeee)),
-                        border = BorderStroke(1.dp, Color(0xFF2e2629)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF2F2F5)),
+                        border = BorderStroke(1.dp, Color(0xFF2E2E38)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Tonton iklan, +1 energi", fontWeight = FontWeight.Bold)
@@ -546,7 +547,7 @@ fun LaunchAnimationScreen(onComplete: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0a0708))
+            .background(Color(0xFF070709))
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val t = (progress.value / 0.35f).coerceIn(0f, 1f)
@@ -561,7 +562,7 @@ fun LaunchAnimationScreen(onComplete: () -> Unit) {
                     lineTo(x, h)
                     close()
                 },
-                Color(0xFFff2342)
+                Color(0xFFFF3D5A)
             )
         }
 
@@ -590,7 +591,7 @@ fun LaunchAnimationScreen(onComplete: () -> Unit) {
                     Modifier
                         .fillMaxWidth(((progress.value - 0.35f) / 0.55f).coerceIn(0f, 1f))
                         .fillMaxHeight()
-                        .background(Color(0xFFff2342))
+                        .background(Color(0xFFFF3D5A))
                 )
             }
         }
@@ -1521,7 +1522,7 @@ private fun LiveMonitorCard() {
                     MiniGraph(
                         "Suhu baterai", "%.1f°C".format(samples.last().tempC), tempVals,
                         (tempVals.minOrNull() ?: 30f) - 1f, (tempVals.maxOrNull() ?: 40f) + 1f,
-                        Color(0xFFffb020), Modifier.weight(1f)
+                        Color(0xFFFF9A3D), Modifier.weight(1f)
                     )
                 }
                 if (fpsVals.all { it == 0f }) {
