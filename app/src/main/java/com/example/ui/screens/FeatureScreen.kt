@@ -43,6 +43,8 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -128,93 +130,132 @@ fun FeatureScreen(
     onStartOptimization: () -> Unit = {},
     onRestoreAllOptimizerBackups: () -> Unit = {},
     onRunBenchmark: (String, String) -> Unit = { _, _ -> },
+    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    var showTextureMenu by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val isBridgeReady = isAdbConnected || isShizukuReady
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+    val selectedGame = installedApps.firstOrNull { it.appName == activeTurboGameName }
+        ?: installedApps.firstOrNull()
+        ?: InstalledGameApp(
+            packageName = "com.mobile.legends",
+            appName = "Game Target",
+            isDetectedGame = true,
+            isPinned = true
+        )
+
+    if (showTextureMenu) {
+        TextureTweakScreen(
+            targetGameName = selectedGame.appName,
+            targetPackageName = selectedGame.packageName,
+            onBack = { showTextureMenu = false },
+            onExecuteShellCommands = { commands, restartGame ->
+                onExecuteShellCommands(commands, restartGame)
+                showTextureMenu = false
+            }
+        )
+    } else {
+        Column(
+            modifier = modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Filled.RocketLaunch,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier.testTag("feature_tab_optimizer")
-                ) {
-                    Text("Optimizer", maxLines = 1)
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Filled.Speed,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier.testTag("feature_tab_fps")
-                ) {
-                    Text("FPS Overlay", maxLines = 1)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.RocketLaunch,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("feature_tab_optimizer")
+                    ) {
+                        Text("Optimizer", maxLines = 1)
+                    }
+                    SegmentedButton(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.Speed,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("feature_tab_fps")
+                    ) {
+                        Text("FPS Overlay", maxLines = 1)
+                    }
                 }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            when (selectedTab) {
-                0 -> {
-                    GameOptimizerScreen(
-                        isBridgeReady = isBridgeReady,
-                        privilegeLabel = if (isShizukuReady) "Shizuku Privileged" else if (isAdbConnected) "Wireless ADB" else "Belum Siap",
-                        telemetry = gameTelemetry,
-                        installedGames = installedApps,
-                        selectedPreset = optimizerPreset,
-                        selectedModules = optimizerSelectedModules,
-                        targetPackages = optimizerTargetPackages,
-                        previewTweaks = optimizerPreviewItems,
-                        isExecuting = isOptimizerExecuting,
-                        progressEvent = optimizerProgressEvent,
-                        runSummary = optimizerRunSummary,
-                        backups = optimizerBackups,
-                        logs = optimizerLogs,
-                        benchmarks = optimizerBenchmarks,
-                        isBenchmarking = isBenchmarking,
-                        benchmarkProgressText = benchmarkProgressText,
-                        onSelectPreset = onSelectOptimizerPreset,
-                        onToggleModule = onToggleOptimizerModule,
-                        onToggleTargetPackage = onToggleOptimizerTargetPackage,
-                        onSelectAllPackages = onSelectAllOptimizerPackages,
-                        onClearPackages = onClearOptimizerPackages,
-                        onPreparePreview = onPrepareOptimizerPreview,
-                        onStartOptimization = onStartOptimization,
-                        onRestoreAllBackups = onRestoreAllOptimizerBackups,
-                        onRunBenchmark = onRunBenchmark,
-                        modifier = Modifier.widthIn(max = 720.dp)
-                    )
-                }
-                else -> {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 720.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                TextureFeatureMenuCard(
+                                    activeStatus = "Siap Digunakan",
+                                    onClick = { showTextureMenu = true }
+                                )
+                            }
+                            GameOptimizerScreen(
+                                isBridgeReady = isBridgeReady,
+                                privilegeLabel = when {
+                                    isAdbConnected -> "Wireless ADB"
+                                    isShizukuReady -> "Shizuku Privileged"
+                                    else -> "Belum Siap"
+                                },
+                                telemetry = gameTelemetry,
+                                installedGames = installedApps,
+                                selectedPreset = optimizerPreset,
+                                selectedModules = optimizerSelectedModules,
+                                targetPackages = optimizerTargetPackages,
+                                previewTweaks = optimizerPreviewItems,
+                                isExecuting = isOptimizerExecuting,
+                                progressEvent = optimizerProgressEvent,
+                                runSummary = optimizerRunSummary,
+                                backups = optimizerBackups,
+                                logs = optimizerLogs,
+                                benchmarks = optimizerBenchmarks,
+                                isBenchmarking = isBenchmarking,
+                                benchmarkProgressText = benchmarkProgressText,
+                                onSelectPreset = onSelectOptimizerPreset,
+                                onToggleModule = onToggleOptimizerModule,
+                                onToggleTargetPackage = onToggleOptimizerTargetPackage,
+                                onSelectAllPackages = onSelectAllOptimizerPackages,
+                                onClearPackages = onClearOptimizerPackages,
+                                onPreparePreview = onPrepareOptimizerPreview,
+                                onStartOptimization = onStartOptimization,
+                                onRestoreAllBackups = onRestoreAllOptimizerBackups,
+                                onRunBenchmark = onRunBenchmark,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    else -> {
                     FpsOverlayTabContent(
                         fpsMetrics = fpsMetrics,
                         preferences = preferences,
@@ -230,6 +271,7 @@ fun FeatureScreen(
             }
         }
     }
+}
 }
 
 @Composable

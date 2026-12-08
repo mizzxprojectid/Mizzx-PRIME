@@ -334,18 +334,21 @@ fun ShellBridgeApp(
                     popExitTransition = { ExitTransition.None }
                 ) {
                     composable<ConnectRoute> {
+                        val isConnecting by viewModel.isConnectingDialog.collectAsStateWithLifecycle()
                         ConnectScreen(
                             shizukuStatus = shizukuStatus,
                             wirelessConnectionState = connectionState,
                             scriptsCount = scripts.size,
                             isExecuting = isExecuting,
+                            isConnecting = isConnecting,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onOpenShizukuApp = viewModel::openShizukuApp,
                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
                             onNavigateToFeature = { navigateTo(FeatureRoute) },
                             onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } },
-                            onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } }
+                            onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } },
+                            onStartAdbConnection = viewModel::startAutoAdbConnection
                         )
                     }
 
@@ -354,6 +357,7 @@ fun ShellBridgeApp(
                         val discovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
                         val pairingUiState by viewModel.pairingState.collectAsStateWithLifecycle()
                         val wirelessLog by viewModel.wirelessActivity.collectAsStateWithLifecycle()
+                        val isConnecting by viewModel.isConnectingDialog.collectAsStateWithLifecycle()
                         WirelessDebugScreen(
                             connectionState = connectionState,
                             services = discovered,
@@ -368,7 +372,9 @@ fun ShellBridgeApp(
                             onPair = viewModel::pairDevice,
                             onDisconnect = viewModel::disconnectAdb,
                             onClearActivity = viewModel::clearWirelessActivity,
-                            onClearPairingState = viewModel::clearPairingState
+                            onClearPairingState = viewModel::clearPairingState,
+                            isConnecting = isConnecting,
+                            onStartAdbConnection = viewModel::startAutoAdbConnection
                         )
                     }
 
@@ -507,7 +513,8 @@ fun ShellBridgeApp(
                             onPrepareOptimizerPreview = viewModel::prepareOptimizerPreview,
                             onStartOptimization = viewModel::startOptimizerRun,
                             onRestoreAllOptimizerBackups = viewModel::restoreAllOptimizerBackups,
-                            onRunBenchmark = viewModel::runBenchmarkTest
+                            onRunBenchmark = viewModel::runBenchmarkTest,
+                            onExecuteShellCommands = viewModel::executeShellCommands
                         )
                     }
 

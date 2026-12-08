@@ -77,9 +77,10 @@ data class TweakItem(
     val description: String,
     val risk: TweakRisk,
     val minSdk: Int = 21,
-    val maxSdk: Int = 36,
+    val maxSdk: Int = Int.MAX_VALUE,
+    val isPerPackage: Boolean = false,
     val isDestructive: Boolean = false,
-    val applyCmdBuilder: (targetPackage: String?) -> String,
+    val applyCmdBuilder: (targetPackage: String?, preset: OptimizerPreset) -> String,
     val readCmdBuilder: (targetPackage: String?) -> String,
     val restoreCmdBuilder: (originalValue: String, targetPackage: String?) -> String
 )
@@ -93,6 +94,7 @@ data class TweakExecutionResult(
     val originalValue: String?,
     val newValue: String?,
     val success: Boolean,
+    val skipped: Boolean = false,
     val exitCode: Int,
     val output: String,
     val risk: TweakRisk,

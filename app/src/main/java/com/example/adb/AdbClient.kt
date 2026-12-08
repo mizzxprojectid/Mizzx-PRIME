@@ -91,9 +91,9 @@ class AdbClient(private val keyManager: AdbKeyManager) {
         val sanitizedHost = AdbProtocol.sanitizeHost(host)
         _connectionState.value = AdbConnectionState.Connecting(sanitizedHost, port)
 
-        val hostsToTry = mutableListOf(sanitizedHost)
-        if (sanitizedHost != "127.0.0.1" && sanitizedHost != "localhost") {
-            hostsToTry.add("127.0.0.1")
+        val hostsToTry = linkedSetOf("127.0.0.1")
+        if (sanitizedHost.isNotBlank() && sanitizedHost != "localhost") {
+            hostsToTry.add(sanitizedHost)
         }
 
         var lastException: Exception? = null

@@ -161,7 +161,9 @@ dependencies {
   implementation(libs.conscrypt.android)
   implementation(libs.bouncycastle.prov)
   implementation(libs.bouncycastle.pkix)
-  implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+  implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+    exclude(group = "org.bouncycastle")
+  }
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
   // implementation(libs.logging.interceptor)

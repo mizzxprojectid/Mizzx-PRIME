@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,10 +62,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -697,6 +713,313 @@ private fun DiscoveredServiceRow(
                     .testTag("mdns_action_${service.port}")
             ) {
                 Text(if (isConnect) "Sambung" else "Pair")
+            }
+        }
+    }
+}
+
+@Composable
+fun WirelessDebuggingInstructionDialog(
+    onDismiss: () -> Unit,
+    onOpenDeveloperSettings: () -> Unit,
+    onOpenStepByStep: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Aktifkan Wireless Debugging",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Silakan aktifkan \"Wireless debugging\" di \"Opsi pengembang\". \"Wireless debugging\" otomatis dinonaktifkan saat jaringan berubah.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Catatan, jangan menonaktifkan \"Opsi pengembang\" atau \"USB debugging\", jika tidak Mizzx PRIME+ akan terhenti.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onOpenStepByStep,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = "Langkah demi Langkah",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = onDismiss,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "Batal",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenDeveloperSettings,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = "Pengembang",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WirelessDebuggingStepByStepDialog(
+    onDismiss: () -> Unit,
+    onOpenDeveloperSettings: () -> Unit
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Panduan Langkah demi Langkah",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "1. Aktifkan 'Opsi pengembang' di Setelan > Tentang ponsel (ketuk Nomor build 7x).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "2. Kembali ke Mizzx PRIME+ lalu tekan tombol 'Pairing'. Notifikasi pencarian layanan akan muncul dan Opsi pengembang terbuka otomatis.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "3. Masuk ke menu 'Wireless debugging' (Debugging nirkabel) -> aktifkan sakelarnya -> pilih 'Pasangkan perangkat dengan kode penyambungan'.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "4. Tarik panel notifikasi, ketik kode 6 digit yang muncul di layar pada kolom 'Pairing code', lalu tekan kirim.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "5. Setelah muncul notifikasi 'Pairing successful', kembali ke Mizzx PRIME+ dan tekan tombol 'Start'.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenDeveloperSettings) {
+                Text("Buka Pengembang")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup")
+            }
+        }
+    )
+}
+
+@Composable
+fun WirelessDebuggingControlSection(
+    isConnecting: Boolean,
+    isConnected: Boolean,
+    onStartPairingFlow: () -> Unit,
+    onStartAdbConnection: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var showInstructionDialog by remember { mutableStateOf(false) }
+    var showStepByStepDialog by remember { mutableStateOf(false) }
+
+    val openDeveloperSettings = {
+        val devIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(devIntent) }
+    }
+
+    val scope = rememberCoroutineScope()
+
+    val startPairingAndOpenDev = {
+        com.example.adb.AdbPairingService.start(context)
+        onStartPairingFlow()
+        scope.launch {
+            kotlinx.coroutines.delay(300L)
+            openDeveloperSettings()
+        }
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        startPairingAndOpenDev()
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Filled.Wifi,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Start via Wireless Debugging",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            text = "Pada Android 11 atau lebih baru, Anda dapat mengaktifkan Wireless debugging dan memulai Mizzx PRIME+ langsung dari perangkat Anda, tanpa terhubung ke Shizuku atau komputer.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Text(
+            text = "Silakan lihat panduan langkah demi langkah terlebih dahulu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // 1. Tombol Instruksi
+        Button(
+            onClick = { showInstructionDialog = true },
+            modifier = Modifier.widthIn(min = 175.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Instruksi")
+        }
+
+        // 2. Tombol Pairing
+        Button(
+            onClick = {
+                val needNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+
+                if (needNotifPerm) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    startPairingAndOpenDev()
+                }
+            },
+            modifier = Modifier.widthIn(min = 175.dp)
+        ) {
+            Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Pairing")
+        }
+
+        // 3. Tombol Start / Terhubung
+        Button(
+            onClick = {
+                if (!isConnected) {
+                    onStartAdbConnection()
+                }
+            },
+            enabled = !isConnecting && !isConnected,
+            modifier = Modifier.widthIn(min = 175.dp)
+        ) {
+            Icon(
+                imageVector = if (isConnected) Icons.Filled.CheckCircle else Icons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(if (isConnected) "Terhubung" else "Start")
+        }
+    }
+
+    if (showInstructionDialog) {
+        WirelessDebuggingInstructionDialog(
+            onDismiss = { showInstructionDialog = false },
+            onOpenDeveloperSettings = {
+                showInstructionDialog = false
+                openDeveloperSettings()
+            },
+            onOpenStepByStep = {
+                showInstructionDialog = false
+                showStepByStepDialog = true
+            }
+        )
+    }
+
+    if (showStepByStepDialog) {
+        WirelessDebuggingStepByStepDialog(
+            onDismiss = { showStepByStepDialog = false },
+            onOpenDeveloperSettings = {
+                showStepByStepDialog = false
+                openDeveloperSettings()
+            }
+        )
+    }
+
+    if (isConnecting) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = "Menghubungkan...",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }

@@ -29,8 +29,34 @@ class GameOptimizerEngine(
     }
 
     /**
-     * Prepares and previews tweaks to be executed for a given preset, selected modules, and target games.
+     * Membangun daftar tugas (TweakItem + targetPackage) sehingga tweak per-aplikasi
+     * dijalankan untuk SEMUA game yang dipilih pengguna.
      */
+    private fun expandExecutionPlan(
+        preset: OptimizerPreset,
+        selectedModules: Set<OptimizerModule>,
+        targetPackages: List<String>
+    ): List<Pair<TweakItem, String?>> {
+        val tweaks = GameOptimizerRegistry.getTweaksForPreset(preset, selectedModules)
+        val plan = mutableListOf<Pair<TweakItem, String?>>()
+
+        for (tweak in tweaks) {
+            if (tweak.isPerPackage) {
+                if (targetPackages.isEmpty()) {
+                    // Tandai dengan null agar masuk ke hitungan Skipped saat eksekusi
+                    plan.add(tweak to null)
+                } else {
+                    for (pkg in targetPackages) {
+                        plan.add(tweak to pkg)
+                    }
+                }
+            } else {
+                plan.add(tweak to null)
+            }
+        }
+        return plan
+    }
+
     suspend fun preparePreview(
         preset: OptimizerPreset,
         selectedModules: Set<OptimizerModule>,
@@ -41,7 +67,11 @@ class GameOptimizerEngine(
         val previewList = mutableListOf<Pair<TweakItem, String?>>()
 
         for (tweak in tweaks) {
-            val pkg = targetPackages.firstOrNull()
+            val pkg = if (tweak.isPerPackage) targetPackages.firstOrNull() else null
+            if (tweak.isPerPackage && pkg.isNullOrBlank()) {
+                previewList.add(tweak to "Belum ada game dipilih")
+                continue
+            }
             val readCmd = tweak.readCmdBuilder(pkg)
             val (exitCode, output) = runCatching { commandExecutor(readCmd) }.getOrDefault(-1 to "")
             val cleanValue = if (exitCode == 0 && output.isNotBlank()) output.trim() else null
@@ -51,13 +81,6 @@ class GameOptimizerEngine(
         return previewList
     }
 
-    /**
-     * Executes the optimization workflow with live progress updates:
-     * 1. Read existing value & save to backup entity.
-     * 2. Apply tweak command.
-     * 3. Verify applied state.
-     * 4. Record execution log.
-     */
     fun runOptimization(
         preset: OptimizerPreset,
         selectedModules: Set<OptimizerModule>,
@@ -66,7 +89,7 @@ class GameOptimizerEngine(
     ): Flow<EngineProgressEvent> = flow {
         val startMs = System.currentTimeMillis()
         val runId = UUID.randomUUID().toString()
-        val tweaks = GameOptimizerRegistry.getTweaksForPreset(preset, selectedModules)
+        val plan = expandExecutionPlan(preset, selectedModules, targetPackages)
         val results = mutableListOf<TweakExecutionResult>()
         val backupsToSave = mutableListOf<OptimizerBackupEntity>()
 
@@ -74,24 +97,47 @@ class GameOptimizerEngine(
         var totalFailed = 0
         var totalSkipped = 0
 
-        val totalSteps = tweaks.size.coerceAtLeast(1)
+        val totalSteps = plan.size.coerceAtLeast(1)
 
-        for ((index, tweak) in tweaks.withIndex()) {
+        for ((index, entry) in plan.withIndex()) {
+            val (tweak, targetPkg) = entry
             val stepIndex = index + 1
-            val targetPkg = targetPackages.firstOrNull()
+            val displayTitle = if (!targetPkg.isNullOrBlank()) "${tweak.name} ($targetPkg)" else tweak.name
+
+            // Lewati tweak per-aplikasi jika pengguna belum memilih target game
+            if (tweak.isPerPackage && targetPkg.isNullOrBlank()) {
+                totalSkipped++
+                val skippedResult = TweakExecutionResult(
+                    tweakId = tweak.id,
+                    tweakName = tweak.name,
+                    module = tweak.module,
+                    commandApplied = "(dilewati - pilih game target terlebih dahulu)",
+                    originalValue = null,
+                    newValue = null,
+                    success = false,
+                    skipped = true,
+                    exitCode = 0,
+                    output = "Dilewati: tidak ada aplikasi game yang dipilih.",
+                    risk = tweak.risk
+                )
+                results.add(skippedResult)
+                emit(EngineProgressEvent.StepCompleted(skippedResult, stepIndex, totalSteps))
+                continue
+            }
 
             emit(EngineProgressEvent.ReadingOriginal(tweak, stepIndex, totalSteps))
 
-            // Step 1: Read original value for backup
+            // 1. Baca nilai asli untuk backup
             val readCmd = tweak.readCmdBuilder(targetPkg)
             val (readExit, readOut) = runCatching { commandExecutor(readCmd) }.getOrDefault(-1 to "")
             val origVal = if (readExit == 0) readOut.trim() else ""
 
+            val backupId = if (!targetPkg.isNullOrBlank()) "${tweak.id}::$targetPkg" else tweak.id
             if (origVal.isNotBlank() && origVal != "null") {
                 backupsToSave.add(
                     OptimizerBackupEntity(
-                        tweakId = tweak.id,
-                        key = tweak.name,
+                        tweakId = backupId,
+                        key = displayTitle,
                         originalValue = origVal,
                         targetPackage = targetPkg,
                         preset = preset.label
@@ -99,29 +145,31 @@ class GameOptimizerEngine(
                 )
             }
 
-            // Step 2: Apply tweak
+            // 2. Terapkan tweak sesuai preset
             emit(EngineProgressEvent.ExecutingTweak(tweak, stepIndex, totalSteps))
 
-            val applyCmd = tweak.applyCmdBuilder(targetPkg)
-            val (applyExit, applyOut) = runCatching { commandExecutor(applyCmd) }.getOrDefault(-1 to "Gagal menjalankan shell")
+            val applyCmd = tweak.applyCmdBuilder(targetPkg, preset)
+            val (applyExit, applyOut) = runCatching { commandExecutor(applyCmd) }
+                .getOrDefault(-1 to "Gagal menjalankan perintah shell")
             val isSuccess = (applyExit == 0)
 
             if (isSuccess) totalSuccess++ else totalFailed++
 
-            // Step 3: Read back new value to verify
+            // 3. Verifikasi nilai setelah diterapkan
             val (verifyExit, verifyOut) = runCatching { commandExecutor(readCmd) }.getOrDefault(-1 to "")
-            val newCleanVal = if (verifyExit == 0) verifyOut.trim() else applyOut.trim()
+            val newCleanVal = if (verifyExit == 0 && verifyOut.isNotBlank()) verifyOut.trim() else applyOut.trim()
 
             val stepResult = TweakExecutionResult(
-                tweakId = tweak.id,
-                tweakName = tweak.name,
+                tweakId = backupId,
+                tweakName = displayTitle,
                 module = tweak.module,
                 commandApplied = applyCmd,
                 originalValue = origVal.ifBlank { null },
                 newValue = newCleanVal.ifBlank { null },
                 success = isSuccess,
+                skipped = false,
                 exitCode = applyExit,
-                output = applyOut.ifBlank { "(tanpa output)" },
+                output = applyOut.ifBlank { if (isSuccess) "Berhasil diterapkan" else "Gagal (exit=$applyExit)" },
                 risk = tweak.risk
             )
             results.add(stepResult)
@@ -129,7 +177,6 @@ class GameOptimizerEngine(
             emit(EngineProgressEvent.StepCompleted(stepResult, stepIndex, totalSteps))
         }
 
-        // Save backups to database
         if (backupsToSave.isNotEmpty()) {
             repository.saveOptimizerBackups(backupsToSave)
         }
@@ -146,13 +193,12 @@ class GameOptimizerEngine(
             durationMs = durationMs
         )
 
-        // Record optimization run log in database
         val logDetails = json.encodeToString(results)
         repository.recordOptimizerLog(
             OptimizerLogEntity(
                 preset = preset.label,
                 targetPackagesJson = targetPackages.joinToString(","),
-                totalTweaks = tweaks.size,
+                totalTweaks = plan.size,
                 successCount = totalSuccess,
                 failedCount = totalFailed,
                 durationMs = durationMs,
@@ -163,9 +209,6 @@ class GameOptimizerEngine(
         emit(EngineProgressEvent.Finished(summary))
     }
 
-    /**
-     * Restores all saved backup values to original state and removes backup snapshots.
-     */
     suspend fun restoreAllBackups(
         commandExecutor: suspend (String) -> Pair<Int, String>
     ): Pair<Int, Int> {
@@ -178,13 +221,11 @@ class GameOptimizerEngine(
         val tweaksMap = GameOptimizerRegistry.allTweaks.associateBy { it.id }
 
         for (backup in backups) {
-            val tweak = tweaksMap[backup.tweakId]
+            // Ekstrak ID tweak dasar jika backup disimpan dengan format "tweakId::packageName"
+            val baseTweakId = backup.tweakId.substringBefore("::")
+            val tweak = tweaksMap[baseTweakId]
             val restoreCmd = tweak?.restoreCmdBuilder?.invoke(backup.originalValue, backup.targetPackage)
-                ?: if (backup.key.startsWith("setprop")) {
-                    "setprop ${backup.key.removePrefix("setprop ")} ${backup.originalValue}"
-                } else {
-                    "echo 'Pulihkan ${backup.key}: ${backup.originalValue}'"
-                }
+                ?: "echo 'Pulihkan ${backup.key}: ${backup.originalValue}'"
 
             val (exitCode, _) = runCatching { commandExecutor(restoreCmd) }.getOrDefault(-1 to "")
             if (exitCode == 0) {

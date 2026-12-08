@@ -195,6 +195,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private val _isExecuting = MutableStateFlow(false)
     val isExecuting: StateFlow<Boolean> = _isExecuting.asStateFlow()
 
+    private val _isConnectingDialog = MutableStateFlow(false)
+    val isConnectingDialog: StateFlow<Boolean> = _isConnectingDialog.asStateFlow()
+
     private val _lastExitCode = MutableStateFlow<Int?>(null)
     val lastExitCode: StateFlow<Int?> = _lastExitCode.asStateFlow()
 
@@ -496,6 +499,47 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         _pairingState.value = PairingUiState.Idle
     }
 
+    fun startAutoAdbConnection() {
+        if (connectionState.value is AdbConnectionState.Connected) {
+            _snackbarEvents.tryEmit("Wireless Debugging sudah terhubung.")
+            return
+        }
+        viewModelScope.launch {
+            _isConnectingDialog.value = true
+            try {
+                mdnsDiscovery.stopDiscovery()
+                delay(150L)
+                mdnsDiscovery.startDiscovery()
+
+                var activePort: Int? = null
+                var waited = 0
+                while (activePort == null && waited < 4000) {
+                    delay(250L)
+                    waited += 250
+                    val candidates = mdnsDiscovery.services.value.filter {
+                        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+                    }
+                    for (svc in candidates) {
+                        if (mdnsDiscovery.isEndpointReachable("127.0.0.1", svc.port)) {
+                            activePort = svc.port
+                            break
+                        }
+                    }
+                }
+
+                if (activePort != null) {
+                    connectToAdb("127.0.0.1", activePort)
+                } else {
+                    _snackbarEvents.tryEmit(
+                        "Layanan Debugging nirkabel tidak ditemukan. Pastikan sakelar Debugging nirkabel aktif."
+                    )
+                }
+            } finally {
+                _isConnectingDialog.value = false
+            }
+        }
+    }
+
     fun connectToAdb(host: String, port: Int) {
         viewModelScope.launch {
             preferencesManager.saveLastEndpoint(host, port)
@@ -504,6 +548,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             var result = adbClient.connect(host, port)
             var hint = ""
             if (result.isFailure && isRefusedOrTimeout(result.exceptionOrNull())) {
+                mdnsDiscovery.invalidateEndpoint(port) // Hapus port lama dari daftar
                 // Port Wireless Debugging berubah tiap kali diaktifkan ulang; port yang tersimpan/terdeteksi bisa basi.
                 logWireless("Port $port tidak merespons (kemungkinan port lama). Memindai ulang port terbaru …")
                 mdnsDiscovery.stopDiscovery()   // buang entri mDNS basi
@@ -1242,6 +1287,58 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                         durationMs = durationMs,
                         isAutoRun = false
                     )
+                )
+            }
+        }
+    }
+
+    fun executeShellCommands(commands: List<String>, restartGame: Boolean = false) {
+        if (commands.isEmpty()) return
+        if (_isExecuting.value) {
+            _snackbarEvents.tryEmit("Masih ada perintah yang berjalan.")
+            return
+        }
+
+        executionJob = viewModelScope.launch {
+            val backend = resolveActiveBackend()
+            _isExecuting.value = true
+            val startMs = System.currentTimeMillis()
+            val outputCapture = BoundedOutputCapture()
+            var lastExitCode = 0
+
+            try {
+                for (cmd in commands) {
+                    val trimmed = cmd.trim()
+                    if (trimmed.isEmpty()) continue
+                    appendTerminalLine("$ [${backend.label}] $trimmed", TerminalLine.Kind.COMMAND)
+                    streamCommand(trimmed, backend).collect { event ->
+                        when (event) {
+                            is ShellStreamEvent.Stdout -> {
+                                outputCapture.append(event.text)
+                                appendOutputChunk(event.text, TerminalLine.Kind.STDOUT)
+                            }
+                            is ShellStreamEvent.Stderr -> {
+                                outputCapture.append(event.text)
+                                appendOutputChunk(event.text, TerminalLine.Kind.STDERR)
+                            }
+                            is ShellStreamEvent.Info -> {
+                                appendTerminalLine(event.text, TerminalLine.Kind.INFO)
+                            }
+                            is ShellStreamEvent.Completed -> {
+                                lastExitCode = event.exitCode
+                            }
+                        }
+                    }
+                }
+            } finally {
+                val durationMs = System.currentTimeMillis() - startMs
+                _isExecuting.value = false
+                _lastExitCode.value = lastExitCode
+                _lastDurationMs.value = durationMs
+
+                appendTerminalLine(
+                    "[Selesai • ${durationMs}ms]",
+                    if (lastExitCode == 0) TerminalLine.Kind.INFO else TerminalLine.Kind.STDERR
                 )
             }
         }

@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import android.os.Build
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -154,25 +158,25 @@ fun GameOptimizerScreen(
                 Tab(
                     selected = selectedSectionTab == 0,
                     onClick = { selectedSectionTab = 0 },
-                    text = { Text("Optimizer", maxLines = 1) },
+                    text = { Text("Optimizer", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                     icon = { Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 )
                 Tab(
                     selected = selectedSectionTab == 1,
                     onClick = { selectedSectionTab = 1 },
-                    text = { Text("Cadangan (${backups.size})", maxLines = 1) },
+                    text = { Text("Cadangan (${backups.size})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                     icon = { Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 )
                 Tab(
                     selected = selectedSectionTab == 2,
                     onClick = { selectedSectionTab = 2 },
-                    text = { Text("Benchmark", maxLines = 1) },
+                    text = { Text("Benchmark", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                     icon = { Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 )
                 Tab(
                     selected = selectedSectionTab == 3,
                     onClick = { selectedSectionTab = 3 },
-                    text = { Text("Riwayat", maxLines = 1) },
+                    text = { Text("Riwayat", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                     icon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 )
             }
@@ -214,7 +218,8 @@ fun GameOptimizerScreen(
 
                     item {
                         TargetGamesCard(
-                            installedGames = filteredGames,
+                            allGames = installedGames,
+                            filteredGames = filteredGames,
                             targetPackages = targetPackages,
                             searchQuery = searchQuery,
                             onSearchChange = { searchQuery = it },
@@ -518,9 +523,11 @@ private fun ModuleToggleCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TargetGamesCard(
-    installedGames: List<InstalledGameApp>,
+    allGames: List<InstalledGameApp>,
+    filteredGames: List<InstalledGameApp>,
     targetPackages: Set<String>,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
@@ -528,6 +535,10 @@ private fun TargetGamesCard(
     onSelectAllPackages: () -> Unit,
     onClearPackages: () -> Unit
 ) {
+    val selectedGames = remember(allGames, targetPackages) {
+        allGames.filter { it.packageName in targetPackages }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
@@ -542,13 +553,74 @@ private fun TargetGamesCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("TARGET GAME (${targetPackages.size} terpilih)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Pilih game untuk kompilasi Dex & profil performa", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "TARGET GAME (${targetPackages.size} terpilih)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Pilih game untuk Game Mode, FPS target, & kompilasi Dex",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Row {
-                    TextButton(onClick = onSelectAllPackages) { Text("Pilih Semua") }
-                    TextButton(onClick = onClearPackages) { Text("Hapus") }
+                    TextButton(onClick = onSelectAllPackages) { Text("Semua") }
+                    TextButton(onClick = onClearPackages, enabled = targetPackages.isNotEmpty()) {
+                        Text("Hapus")
+                    }
+                }
+            }
+
+            // Ringkasan game yang sedang dipilih (tetap terlihat meski kolom pencarian dipakai)
+            if (selectedGames.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Belum ada game dipilih. Tweak khusus per-game akan otomatis dilewati (skipped) sampai Anda memilih minimal 1 game.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Daftar Target Aktif:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        selectedGames.forEach { game ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { onToggleTargetPackage(game.packageName) },
+                                label = {
+                                    Text(
+                                        text = "${game.appName} (${game.packageName.substringAfterLast('.')})",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Hapus ${game.appName}",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -561,21 +633,31 @@ private fun TargetGamesCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (installedGames.isEmpty()) {
-                Text("Tidak ada aplikasi game terpasang ditemukan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (filteredGames.isEmpty()) {
+                Text(
+                    "Tidak ada aplikasi game terpasang ditemukan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
-                    items(installedGames, key = { it.packageName }) { game ->
+                    items(filteredGames, key = { it.packageName }) { game ->
                         val isSelected = game.packageName in targetPackages
                         FilterChip(
                             selected = isSelected,
                             onClick = { onToggleTargetPackage(game.packageName) },
                             label = { Text(game.appName) },
                             leadingIcon = {
-                                if (isSelected) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         )
                     }
@@ -688,16 +770,22 @@ private fun PreviewAndExecuteCard(
                             )
                         }
                         is GameOptimizerEngine.EngineProgressEvent.StepCompleted -> {
+                            val res = progressEvent.result
+                            val (statusIcon, statusTint, statusLabel) = when {
+                                res.skipped -> Triple(Icons.Filled.SkipNext, MaterialTheme.colorScheme.tertiary, "Dilewati")
+                                res.success -> Triple(Icons.Filled.CheckCircle, MaterialTheme.colorScheme.primary, "Berhasil")
+                                else -> Triple(Icons.Filled.Error, MaterialTheme.colorScheme.error, "Gagal (exit=${res.exitCode})")
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = if (progressEvent.result.success) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                                    imageVector = statusIcon,
                                     contentDescription = null,
-                                    tint = if (progressEvent.result.success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    tint = statusTint,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    "${progressEvent.result.tweakName} -> ${if (progressEvent.result.success) "Berhasil" else "Gagal (exit=${progressEvent.result.exitCode})"}",
+                                    "${res.tweakName} -> $statusLabel",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -712,18 +800,96 @@ private fun PreviewAndExecuteCard(
             if (runSummary != null && !isExecuting) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("RINGKASAN HASIL OPTIMASI", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Berhasil: ${runSummary.totalSuccess} • Gagal: ${runSummary.totalFailed} • Durasi: ${runSummary.durationMs}ms",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("RINGKASAN HASIL OPTIMASI", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${runSummary.durationMs}ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        // Tiga kolom metrik: Berhasil, Dilewati, Gagal
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SummaryMetricBadge(
+                                label = "Berhasil",
+                                count = runSummary.totalSuccess,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryMetricBadge(
+                                label = "Dilewati",
+                                count = runSummary.totalSkipped,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryMetricBadge(
+                                label = "Gagal",
+                                count = runSummary.totalFailed,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (runSummary.targetPackages.isNotEmpty()) {
+                            Text(
+                                text = "Target (${runSummary.targetPackages.size}): ${runSummary.targetPackages.joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        // Rincian status per tweak
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            runSummary.results.forEach { res ->
+                                val (icon, tint) = when {
+                                    res.skipped -> Icons.Filled.SkipNext to MaterialTheme.colorScheme.tertiary
+                                    res.success -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
+                                    else -> Icons.Filled.Error to MaterialTheme.colorScheme.error
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = res.tweakName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = when {
+                                            res.skipped -> "Dilewati"
+                                            res.success -> "OK"
+                                            else -> "Exit ${res.exitCode}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = MonoFontFamily,
+                                        color = tint
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -741,11 +907,11 @@ private fun PreviewAndExecuteCard(
                     if (isExecuting) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Memproses...")
+                        Text("Memproses...", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     } else {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Terapkan Optimasi")
+                        Text("Terapkan Optimasi", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -755,9 +921,41 @@ private fun PreviewAndExecuteCard(
                 ) {
                     Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pulihkan Semua")
+                    Text("Pulihkan Semua", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SummaryMetricBadge(
+    label: String,
+    count: Int,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

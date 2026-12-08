@@ -1,10 +1,5 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -24,30 +17,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.example.adb.AdbConnectionState
 import com.example.adb.DiscoveredAdbService
 import com.example.ui.PairingUiState
 
-/**
- * Layar "Debug Nirkabel": satu tempat untuk seluruh proses Wireless Debugging
- * (mDNS discovery -> pairing -> koneksi) beserta log aktivitasnya.
- * Memakai sheet yang sudah ada: [WirelessPairingSheet].
- */
 @Composable
 fun WirelessDebugScreen(
     connectionState: AdbConnectionState,
@@ -64,60 +43,11 @@ fun WirelessDebugScreen(
     onDisconnect: () -> Unit,
     onClearActivity: () -> Unit,
     onClearPairingState: () -> Unit,
+    isConnecting: Boolean = false,
+    onStartAdbConnection: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-
-    val pairingService = services.firstOrNull {
-        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
-    }
-
-    var showPairSheet by remember { mutableStateOf(false) }
-    var pairHost by remember { mutableStateOf("127.0.0.1") }
-    var pairPort by remember { mutableStateOf("") }
-    var pairCode by remember { mutableStateOf("") }
-
     LaunchedEffect(Unit) { onStartDiscovery() }
-
-    // Isi otomatis host/port dari hasil mDNS.
-    LaunchedEffect(pairingService?.host, pairingService?.port) {
-        pairingService?.let {
-            pairHost = it.host
-            pairPort = it.port.toString()
-        }
-    }
-    LaunchedEffect(pairingState) {
-        if (pairingState is PairingUiState.Success) {
-            showPairSheet = false
-            pairCode = ""
-        }
-    }
-
-    var openDevAfterPermission by remember { mutableStateOf(false) }
-
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) onSendPairingNotification()
-        if (openDevAfterPermission) {
-            openDevAfterPermission = false
-            onOpenDeveloperSettings()
-        }
-    }
-
-    fun sendNotification(andOpenDevSettings: Boolean = false) {
-        val needPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        if (needPermission) {
-            openDevAfterPermission = andOpenDevSettings
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            onSendPairingNotification()
-            if (andOpenDevSettings) onOpenDeveloperSettings()
-        }
-    }
 
     val connected = connectionState is AdbConnectionState.Connected
     val statusTitle: String
@@ -145,7 +75,7 @@ fun WirelessDebugScreen(
         }
         AdbConnectionState.Disconnected -> {
             statusTitle = "Belum terhubung"
-            statusDetail = "Ikuti langkah di bawah ini."
+            statusDetail = "Gunakan tombol Pairing lalu Start di bawah ini."
         }
     }
 
@@ -167,7 +97,6 @@ fun WirelessDebugScreen(
             }
         }
 
-        // Status
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -177,73 +106,23 @@ fun WirelessDebugScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(statusTitle, style = MaterialTheme.typography.titleMedium, color = statusColor, fontWeight = FontWeight.Bold)
                     Text(statusDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = if (isDiscovering) "Pemindaian mDNS: aktif" else "Pemindaian mDNS: berhenti",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
 
-        // Langkah
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = MaterialTheme.shapes.large
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!wirelessSupported) {
-                        Text(
-                            "Android di bawah 11 tidak mendukung Debugging nirkabel dengan kode pairing, jadi layar ini tidak bisa dipakai di perangkat ini.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else {
-                        Text("1. Aktifkan Debugging nirkabel", fontWeight = FontWeight.SemiBold)
-                        OutlinedButton(
-                            onClick = { sendNotification(andOpenDevSettings = true) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Buka Opsi Developer")
-                        }
-
-                        Text("2. Pairing", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (pairingService != null) {
-                                "Layanan pairing terdeteksi di ${pairingService.host}:${pairingService.port}"
-                            } else {
-                                "Buka 'Pasangkan perangkat dengan kode pairing' di Opsi Developer, port terisi otomatis."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(onClick = { sendNotification() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Pairing lewat notifikasi")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onClearPairingState()
-                                showPairSheet = true
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Pairing manual (split-screen)") }
-                    }
-
-                    if (wirelessSupported) {
-                        Text("3. Hubungkan", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (connected) {
-                                "Terhubung."
-                            } else {
-                                "Terhubung otomatis setelah pairing selesai dan layanan Debugging nirkabel terdeteksi."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WirelessDebuggingControlSection(
+                        isConnecting = isConnecting || connectionState is AdbConnectionState.Connecting,
+                        isConnected = connected,
+                        onStartPairingFlow = { onSendPairingNotification() },
+                        onStartAdbConnection = onStartAdbConnection
+                    )
                     if (connected) {
                         OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
                             Text("Putuskan sesi")
@@ -252,23 +131,5 @@ fun WirelessDebugScreen(
                 }
             }
         }
-
-    }
-
-    if (showPairSheet) {
-        WirelessPairingSheet(
-            pairHost = pairHost,
-            pairPort = pairPort,
-            pairCode = pairCode,
-            pairingState = pairingState,
-            onPairHostChange = { pairHost = it },
-            onPairPortChange = { pairPort = it },
-            onPairCodeChange = { pairCode = it },
-            onPairSubmit = {
-                val port = pairPort.toIntOrNull()
-                if (port != null) onPair(pairHost.trim(), port, pairCode)
-            },
-            onDismiss = { showPairSheet = false }
-        )
     }
 }

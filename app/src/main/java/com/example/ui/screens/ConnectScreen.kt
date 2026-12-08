@@ -6,41 +6,38 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import com.example.prime.PrimeIntroActivity
-import com.example.prime.PrimeSwitch
-import com.example.prime.SoundFx
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.LinearProgressIndicator
 import com.example.adb.AdbConnectionState
+import com.example.prime.PrimeIntroActivity
+import com.example.prime.PrimeSwitch
+import com.example.prime.SoundFx
 import com.example.shizuku.ShizukuStatus
 
 @Composable
@@ -56,6 +53,8 @@ fun ConnectScreen(
     onNavigateToFeature: () -> Unit,
     onNavigateToProducts: () -> Unit = {},
     onNavigateToWireless: () -> Unit = {},
+    isConnecting: Boolean = false,
+    onStartAdbConnection: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
@@ -97,7 +96,7 @@ fun ConnectScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. GAME PRIME Card at the very top
+            // 1. GAME PRIME Card di paling atas
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,7 +158,7 @@ fun ConnectScreen(
                 }
             }
 
-            // Produk digital
+            // 2. Produk digital
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -191,10 +190,12 @@ fun ConnectScreen(
                 }
             }
 
-            // Level Koneksi Gabungan (Shizuku + Debug Nirkabel)
+            // 3. Level Koneksi Gabungan (Shizuku + Start via Wireless Debugging baru)
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth().testTag("shizuku_status_card"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shizuku_status_card"),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                     ),
@@ -202,7 +203,7 @@ fun ConnectScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -238,23 +239,28 @@ fun ConnectScreen(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
-                                androidx.compose.material3.IconButton(
+                                IconButton(
                                     onClick = onRefreshShizuku,
-                                    modifier = Modifier.size(36.dp).testTag("refresh_shizuku_button")
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .testTag("refresh_shizuku_button")
                                 ) {
                                     Icon(Icons.Filled.Refresh, contentDescription = "Perbarui status")
                                 }
                             }
                         }
+
                         LinearProgressIndicator(
                             progress = { connectionLevel / 2f },
                             modifier = Modifier.fillMaxWidth(),
                             color = levelColor
                         )
+
                         Text(
                             text = levelDesc,
                             style = MaterialTheme.typography.bodySmall
                         )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -298,6 +304,8 @@ fun ConnectScreen(
                                 }
                             }
                         }
+
+                        // Kontrol Shizuku
                         if (!shizukuStatus.isReady) {
                             Button(
                                 onClick = if (shizukuStatus.isBinderAlive) {
@@ -306,7 +314,9 @@ fun ConnectScreen(
                                     onOpenShizukuApp
                                 },
                                 enabled = !isExecuting,
-                                modifier = Modifier.fillMaxWidth().testTag("shizuku_primary_action")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("shizuku_primary_action")
                             ) {
                                 Text(
                                     when {
@@ -318,98 +328,32 @@ fun ConnectScreen(
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        OutlinedButton(
+                            onClick = onOpenShizukuApp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("open_shizuku_button")
                         ) {
-                            OutlinedButton(
-                                onClick = onOpenShizukuApp,
-                                modifier = Modifier.weight(1f).testTag("open_shizuku_button")
-                            ) {
-                                Text("Buka Shizuku", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = onNavigateToWireless,
-                                modifier = Modifier.weight(1f).testTag("wireless_debug_card")
-                            ) {
-                                Text("Debug Nirkabel", fontWeight = FontWeight.Bold)
-                            }
+                            Text("Buka Shizuku", fontWeight = FontWeight.Bold)
                         }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+
+                        // Kontrol Start via Wireless Debugging baru (menggantikan tombol Debug Nirkabel lama)
+                        WirelessDebuggingControlSection(
+                            isConnecting = isConnecting,
+                            isConnected = wirelessActive,
+                            onStartPairingFlow = {},
+                            onStartAdbConnection = onStartAdbConnection
+                        )
                     }
                 }
             }
 
+            // 4. Informasi Perangkat
             item {
                 DeviceInformationCard(keyFingerprint = null)
             }
-
-            // 3. Setup Steps at the very bottom
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Cara koneksi standar",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        SetupStep("1", "Pasang dan buka aplikasi Shizuku.")
-                        SetupStep(
-                            "2",
-                            "Untuk pairing pertama kali, mulai Pairing di Shizuku, aktifkan Debug Nirkabel Android, lalu masukkan kode pairing dari notifikasi Shizuku."
-                        )
-                        SetupStep(
-                            "3",
-                            "Tekan Mulai di aplikasi Shizuku. Setelah perangkat dimulai ulang, layanan perlu dijalankan lagi."
-                        )
-                        SetupStep(
-                            "4",
-                            "Kembali ke sini, perbarui status, lalu berikan izin Shizuku."
-                        )
-                        Text(
-                            text = "Debug Nirkabel untuk memulai Shizuku tersedia di Android 11+. Perangkat yang sudah di-root dapat memakai metode root di aplikasi Shizuku.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun SetupStep(number: String, description: String) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(28.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = number,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 3.dp)
-        )
     }
 }
