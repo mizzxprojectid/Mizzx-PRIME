@@ -156,7 +156,7 @@ fun FeatureScreen(
                 onExecuteShellCommands(commands, restartGame)
                 showTextureMenu = false
             },
-            onRunSingleShellCommand = onRunSingleShellCommand
+            executeShellAndGetOutput = onRunSingleShellCommand
         )
     } else {
         Column(

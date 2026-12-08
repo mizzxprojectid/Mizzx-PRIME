@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -149,31 +151,42 @@ fun TextureTweakScreen(
     targetGameName: String,
     targetPackageName: String,
     onBack: () -> Unit,
-    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit,
-    onRunSingleShellCommand: suspend (String) -> String = { "" }
+    executeShellAndGetOutput: suspend (String) -> String = { "" },
+    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    var compatInfo by remember { mutableStateOf<DeviceTweakCompatibility?>(null) }
 
-    LaunchedEffect(Unit) {
-        compatInfo = TextureCompatibilityChecker.checkCompatibility(
-            context = context,
-            runShell = { cmd -> onRunSingleShellCommand(cmd) }
-        )
-    }
+    // State Kompatibilitas Perangkat
+    var compatInfo by remember { mutableStateOf<DeviceTweakCompatibility?>(null) }
 
     // Tab: 0 = Tekstur, 1 = Mode Ringan
     var selectedTab by remember { mutableIntStateOf(0) }
 
     // State Tekstur
     var activePreset by remember { mutableStateOf("Kotak Total") }
-    var sliderIndex by remember { mutableFloatStateOf(3f) } // Default: Kotak
+    var sliderIndex by remember { mutableFloatStateOf(3f) }
     var sharpPixel by remember { mutableStateOf(true) }
     var hardMipBoundary by remember { mutableStateOf(true) }
     var enableForTargetGame by remember { mutableStateOf(true) }
 
     // State Mode Ringan
-    var selectedScale by remember { mutableStateOf(LightModeScale.NORMAL) }
+    var selectedScale by remember { mutableStateOf(LightModeScale.HEMAT) }
+
+    // Jalankan deteksi GPU/ANGLE saat layar dibuka & otomatis pindah tab jika Mali/Non-Adreno
+    LaunchedEffect(Unit) {
+        val result = TextureCompatibilityChecker.checkCompatibility(
+            context = context,
+            runShell = executeShellAndGetOutput
+        )
+        compatInfo = result
+        if (!result.canUseTextureTweak && result.canUseLightMode) {
+            selectedTab = 1 // Otomatis masuk ke Mode Ringan pada GPU Mali
+        }
+    }
+
+    val canUseTexture = compatInfo?.canUseTextureTweak ?: true
+    val canUseLight = compatInfo?.canUseLightMode ?: true
+    val isCurrentTabAllowed = if (selectedTab == 0) canUseTexture else canUseLight
 
     val levels = TextureLevel.entries
     val currentLevel = levels[sliderIndex.roundToInt().coerceIn(0, levels.lastIndex)]
@@ -191,7 +204,7 @@ fun TextureTweakScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header Navigasi & Tab (Tekstur | Mode Ringan)
+        // Header Navigasi & Tab
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -216,8 +229,8 @@ fun TextureTweakScreen(
             ) {
                 TabChip(
                     selected = selectedTab == 0,
-                    label = "Tekstur",
-                    icon = Icons.Rounded.GridView,
+                    label = if (canUseTexture) "Tekstur" else "Tekstur (Terkunci)",
+                    icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
                     onClick = { selectedTab = 0 }
                 )
                 TabChip(
@@ -229,13 +242,13 @@ fun TextureTweakScreen(
             }
         }
 
-        // Tampilkan banner peringatan otomatis jika dukungan tidak penuh
+        // Banner Status GPU / Kompatibilitas
         compatInfo?.let { info ->
             if (info.status != SupportStatus.FULL_SUPPORT) {
-                val bannerColor = when (info.status) {
-                    SupportStatus.PARTIAL_SUPPORT -> Color(0xFFFFB74D)
-                    SupportStatus.LIGHT_MODE_ONLY -> Color(0xFF7CC6FE)
-                    else -> Color(0xFFEF5350)
+                val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
+                    accentBlue
+                } else {
+                    Color(0xFFEF5350)
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -263,113 +276,107 @@ fun TextureTweakScreen(
         }
 
         if (selectedTab == 0) {
-            // === TAB 1: PENGATURAN TEKSTUR ===
-            InteractiveBeforeAfterPreview(
-                levelIndex = sliderIndex.roundToInt(),
-                sharpPixel = sharpPixel
-            )
-
-            Text("PRESET CEPAT", color = textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // === TAB 1: PENGATURAN TEKSTUR (TERKUNCI OTOMATIS DI GPU MALI) ===
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (canUseTexture) 1f else 0.45f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                listOf("Halus", "Retro", "Kotak Total", "Kustom").forEach { preset ->
-                    val isSelected = activePreset == preset
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) accentBlue else cardDark)
-                            .clickable {
-                                activePreset = preset
-                                when (preset) {
-                                    "Halus" -> { sliderIndex = 1f; sharpPixel = false; hardMipBoundary = false }
-                                    "Retro" -> { sliderIndex = 2f; sharpPixel = true; hardMipBoundary = false }
-                                    "Kotak Total" -> { sliderIndex = 3f; sharpPixel = true; hardMipBoundary = true }
+                InteractiveBeforeAfterPreview(
+                    levelIndex = sliderIndex.roundToInt(),
+                    sharpPixel = sharpPixel
+                )
+
+                Text("PRESET CEPAT", color = textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Halus", "Retro", "Kotak Total", "Kustom").forEach { preset ->
+                        val isSelected = activePreset == preset
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) accentBlue else cardDark)
+                                .clickable(enabled = canUseTexture) {
+                                    activePreset = preset
+                                    when (preset) {
+                                        "Halus" -> { sliderIndex = 1f; sharpPixel = false; hardMipBoundary = false }
+                                        "Retro" -> { sliderIndex = 2f; sharpPixel = true; hardMipBoundary = false }
+                                        "Kotak Total" -> { sliderIndex = 3f; sharpPixel = true; hardMipBoundary = true }
+                                    }
                                 }
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = preset,
-                            color = if (isSelected) Color.Black else Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = preset,
+                                color = if (isSelected) Color.Black else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
-            }
 
-            // Slider Detail Tekstur
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Detail Tekstur", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text(currentLevel.label, color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Detail Tekstur", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(currentLevel.label, color = accentBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
 
-            Slider(
-                value = sliderIndex,
-                onValueChange = {
-                    sliderIndex = it
-                    activePreset = "Kustom"
-                },
-                valueRange = 0f..4f,
-                steps = 3,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = accentBlue,
-                    inactiveTrackColor = Color(0xFF1F2B3D)
+                Slider(
+                    value = sliderIndex,
+                    onValueChange = {
+                        sliderIndex = it
+                        activePreset = "Kustom"
+                    },
+                    enabled = canUseTexture,
+                    valueRange = 0f..4f,
+                    steps = 3,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = accentBlue,
+                        inactiveTrackColor = Color(0xFF1F2B3D)
+                    )
                 )
-            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                levels.forEach { lvl ->
-                    Text(
-                        text = lvl.label,
-                        color = if (currentLevel == lvl) accentBlue else textMuted,
-                        fontSize = 11.sp,
-                        fontWeight = if (currentLevel == lvl) FontWeight.Bold else FontWeight.Normal
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TweakSwitchCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Piksel Tajam",
+                        desc = "Tepi tekstur kotak-kotak. Matikan untuk efek buram halus.",
+                        checked = sharpPixel,
+                        enabled = canUseTexture,
+                        onCheckedChange = { sharpPixel = it; activePreset = "Kustom" }
+                    )
+                    TweakSwitchCard(
+                        modifier = Modifier.weight(1f),
+                        title = "Batas Jarak Tegas",
+                        desc = "Perpindahan detail dekat-jauh jadi patah-patah.",
+                        checked = hardMipBoundary,
+                        enabled = canUseTexture,
+                        onCheckedChange = { hardMipBoundary = it; activePreset = "Kustom" }
                     )
                 }
             }
-
-            // Dua Toggle Switch
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TweakSwitchCard(
-                    modifier = Modifier.weight(1f),
-                    title = "Piksel Tajam",
-                    desc = "Tepi tekstur kotak-kotak. Matikan untuk efek buram halus.",
-                    checked = sharpPixel,
-                    onCheckedChange = { sharpPixel = it; activePreset = "Kustom" }
-                )
-                TweakSwitchCard(
-                    modifier = Modifier.weight(1f),
-                    title = "Batas Jarak Tegas",
-                    desc = "Perpindahan detail dekat-jauh jadi patah-patah.",
-                    checked = hardMipBoundary,
-                    onCheckedChange = { hardMipBoundary = it; activePreset = "Kustom" }
-                )
-            }
         } else {
-            // === TAB 2: MODE RINGAN (DOWNSCALE RESOLUSI) ===
+            // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
             Text("SKALA RESOLUSI RENDER", color = textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             LightModeScale.entries.forEach { scaleOption ->
                 val selected = selectedScale == scaleOption
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { selectedScale = scaleOption },
+                        .clickable(enabled = canUseLight) { selectedScale = scaleOption },
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) accentBlue.copy(alpha = 0.16f) else cardDark,
                     border = BorderStroke(1.dp, if (selected) accentBlue else Color(0xFF1F2B3D))
@@ -385,6 +392,7 @@ fun TextureTweakScreen(
                         }
                         RadioButton(
                             selected = selected,
+                            enabled = canUseLight,
                             onClick = { selectedScale = scaleOption },
                             colors = RadioButtonDefaults.colors(selectedColor = accentBlue)
                         )
@@ -395,16 +403,8 @@ fun TextureTweakScreen(
 
         // Info Catatan
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "• Diubah waktu lagi main? Tutup game lalu buka lagi.",
-                color = textMuted,
-                fontSize = 11.sp
-            )
-            Text(
-                "• Paling kelihatan kalau grafis game di setelan paling rendah.",
-                color = textMuted,
-                fontSize = 11.sp
-            )
+            Text("• Diubah waktu lagi main? Tutup game lalu buka lagi.", color = textMuted, fontSize = 11.sp)
+            Text("• Paling kelihatan kalau grafis game di setelan paling rendah.", color = textMuted, fontSize = 11.sp)
         }
 
         // Kartu Target Game
@@ -426,6 +426,7 @@ fun TextureTweakScreen(
                 }
                 Switch(
                     checked = enableForTargetGame,
+                    enabled = isCurrentTabAllowed,
                     onCheckedChange = { enableForTargetGame = it },
                     colors = SwitchDefaults.colors(checkedTrackColor = accentBlue)
                 )
@@ -444,13 +445,11 @@ fun TextureTweakScreen(
                     hardMipBoundary = false
                     selectedScale = LightModeScale.NORMAL
                     activePreset = "Kustom"
-                    val resetCmds = TextureTweakManager.buildTextureCommands(
-                        packageName = targetPackageName,
-                        lodBias = 0f,
-                        sharpPixel = false,
-                        hardMipBoundary = false,
-                        renderScale = 1.0f
-                    )
+                    val resetCmds = if (canUseTexture) {
+                        TextureTweakManager.buildTextureCommands(targetPackageName, 0f, false, false, 1.0f)
+                    } else {
+                        listOf("cmd game set --mode standard $targetPackageName")
+                    }
                     onExecuteShellCommands(resetCmds, false)
                 },
                 modifier = Modifier.weight(1f).height(48.dp),
@@ -464,21 +463,40 @@ fun TextureTweakScreen(
 
             Button(
                 onClick = {
-                    val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
-                    val cmds = TextureTweakManager.buildTextureCommands(
-                        packageName = targetPackageName,
-                        lodBias = effectiveLevel.lodBias,
-                        sharpPixel = enableForTargetGame && sharpPixel,
-                        hardMipBoundary = enableForTargetGame && hardMipBoundary,
-                        renderScale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
-                    )
+                    val cmds = if (!canUseTexture || selectedTab == 1) {
+                        // Khusus GPU Mali / Mode Ringan: hanya jalankan downscale resolusi game
+                        val scale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                        if (scale < 1.0f) {
+                            listOf(
+                                "cmd game mode performance $targetPackageName",
+                                "cmd game set --mode performance --downscale $scale $targetPackageName"
+                            )
+                        } else {
+                            listOf("cmd game set --mode standard $targetPackageName")
+                        }
+                    } else {
+                        val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
+                        TextureTweakManager.buildTextureCommands(
+                            packageName = targetPackageName,
+                            lodBias = effectiveLevel.lodBias,
+                            sharpPixel = enableForTargetGame && sharpPixel,
+                            hardMipBoundary = enableForTargetGame && hardMipBoundary,
+                            renderScale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                        )
+                    }
                     onExecuteShellCommands(cmds, true)
                 },
+                enabled = isCurrentTabAllowed,
                 modifier = Modifier.weight(1.3f).height(48.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = accentBlue)
             ) {
-                Text("Simpan", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    text = if (isCurrentTabAllowed) "Simpan" else "Gunakan Mode Ringan",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
             }
         }
     }
@@ -496,7 +514,7 @@ private fun TabChip(
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) Color(0xFF7CC6FE) else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -504,13 +522,13 @@ private fun TabChip(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) Color.Black else Color(0xFF8B9BB0),
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
             color = if (selected) Color.Black else Color(0xFF8B9BB0),
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
     }
 }
@@ -521,6 +539,7 @@ private fun TweakSwitchCard(
     title: String,
     desc: String,
     checked: Boolean,
+    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Column(
@@ -538,6 +557,7 @@ private fun TweakSwitchCard(
             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Switch(
                 checked = checked,
+                enabled = enabled,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF7CC6FE))
             )
@@ -572,7 +592,6 @@ private fun InteractiveBeforeAfterPreview(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val splitX = size.width * effectiveSplit
 
-            // Kiri: SEBELUM (Detail Bata & Rumput)
             val fineCell = 10f
             for (r in 0..(size.height / fineCell).toInt()) {
                 for (c in 0..(splitX / fineCell).toInt()) {
@@ -586,7 +605,6 @@ private fun InteractiveBeforeAfterPreview(
                 }
             }
 
-            // Kanan: SESUDAH (Kotak-kotak sesuai levelIndex)
             val blockSize = ((levelIndex + 1) * 9f).coerceAtLeast(10f)
             val startCol = (splitX / blockSize).toInt()
             for (r in 0..(size.height / blockSize).toInt()) {
@@ -606,12 +624,10 @@ private fun InteractiveBeforeAfterPreview(
                 }
             }
 
-            // Garis pemisah & handle tengah
             drawLine(Color.White, Offset(splitX, 0f), Offset(splitX, size.height), strokeWidth = 3f)
             drawCircle(Color.White, radius = 16.dp.toPx(), center = Offset(splitX, size.height / 2f))
         }
 
-        // Badge SEBELUM & SESUDAH
         Surface(
             modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
             shape = RoundedCornerShape(8.dp),
@@ -628,7 +644,6 @@ private fun InteractiveBeforeAfterPreview(
             Text("SESUDAH", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
         }
 
-        // Tombol Tahan: Sebelum
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
