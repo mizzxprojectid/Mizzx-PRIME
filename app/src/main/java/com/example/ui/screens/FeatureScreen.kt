@@ -71,6 +71,11 @@ import com.example.optimizer.model.OptimizerPreset
 import com.example.optimizer.model.TweakItem
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsSourceMode
+import com.example.smartdpi.SmartDpiResolutionEngine
+import com.example.smartdpi.SmartSwitchProfile
+import com.example.ui.components.SmartSwitchDpiCard
+import com.example.tweak.TextureTarget
+import com.example.tweak.TextureTweakManager
 import com.example.ui.components.FpsMiniSparkline
 import com.example.ui.theme.MonoFontFamily
 
@@ -132,6 +137,7 @@ fun FeatureScreen(
     onRunBenchmark: (String, String) -> Unit = { _, _ -> },
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
     onRunSingleShellCommand: suspend (String) -> String = { "" },
+    onSmartSwitchProfileChange: (SmartSwitchProfile) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showTextureMenu by remember { mutableStateOf(false) }
@@ -151,6 +157,9 @@ fun FeatureScreen(
         TextureTweakScreen(
             targetGameName = selectedGame.appName,
             targetPackageName = selectedGame.packageName,
+            availableTargets = installedApps
+                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
+                .map { TextureTarget(it.packageName, it.appName) },
             onBack = { showTextureMenu = false },
             onExecuteShellCommands = { commands, restartGame ->
                 onExecuteShellCommands(commands, restartGame)
@@ -221,6 +230,22 @@ fun FeatureScreen(
                                 TextureFeatureMenuCard(
                                     activeStatus = "Siap Digunakan",
                                     onClick = { showTextureMenu = true }
+                                )
+                            }
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                SmartSwitchDpiCard(
+                                    targetLabel = if (preferences.pinnedGamePackages.isEmpty()) {
+                                        "Otomatis: Free Fire & FF MAX"
+                                    } else {
+                                        "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
+                                    },
+                                    isShellConnected = isBridgeReady,
+                                    profile = preferences.smartSwitch,
+                                    onProfileChange = onSmartSwitchProfileChange,
+                                    onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
+                                    onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
+                                    isAutoWatcherReady = isGameTurboRunning && hasUsageStatsPermission,
+                                    readShell = onRunSingleShellCommand
                                 )
                             }
                             GameOptimizerScreen(

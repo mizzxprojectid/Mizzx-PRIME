@@ -45,6 +45,8 @@ import com.example.gamespace.GameHardwareTelemetry
 import com.example.gamespace.GameSpaceManager
 import com.example.gamespace.GameTurboService
 import com.example.gamespace.InstalledGameApp
+import com.example.smartdpi.SmartDpiResolutionEngine
+import com.example.smartdpi.SmartSwitchProfile
 import com.example.optimizer.engine.GameOptimizerEngine
 import com.example.optimizer.model.OptimizationRunSummary
 import com.example.optimizer.model.OptimizerModule
@@ -71,6 +73,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -352,7 +356,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                         scriptContent = GameSpaceManager.buildRamBoostScript()
                     )
                 }
-            }
+            },
+            smartSwitchHandler = { profile, isOpen -> handleSmartSwitch(profile, isOpen) }
         )
         fpsMonitor.start()
         viewModelScope.launch {
@@ -1415,6 +1420,41 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearOptimizerPackages() {
         _optimizerTargetPackages.value = emptySet()
+    }
+
+    // === SMART SWITCH DPI ===
+    private val smartSwitchMutex = Mutex()
+    private var cachedPhysicalDisplay: com.example.smartdpi.PhysicalDisplayInfo? = null
+
+    fun setSmartSwitchProfile(profile: SmartSwitchProfile) {
+        viewModelScope.launch { preferencesManager.setSmartSwitchProfile(profile) }
+    }
+
+    /** Dipanggil GameTurboService: isOpen=true saat game target dibuka, false saat ditinggalkan. */
+    private suspend fun handleSmartSwitch(profile: SmartSwitchProfile, isOpen: Boolean) {
+        smartSwitchMutex.withLock {
+            val bridgeReady = (connectionState.value is AdbConnectionState.Connected) ||
+                shizukuStatus.value.isReady
+            if (!bridgeReady) return
+
+            // Ukuran fisik dibaca dari shell; tanpa itu jangan mengubah layar secara buta.
+            val display = cachedPhysicalDisplay
+                ?: SmartDpiResolutionEngine.readPhysicalDisplayOrNull { cmd ->
+                    executeSingleCommandString(cmd).second
+                }?.also { cachedPhysicalDisplay = it }
+
+            val command = when {
+                isOpen && display != null -> SmartDpiResolutionEngine.buildOpenGameCommand(display, profile)
+                isOpen -> return
+                display != null -> SmartDpiResolutionEngine.buildCloseGameCommand(display, profile)
+                else -> SmartDpiResolutionEngine.buildFullResetCommand()
+            }
+            val (exitCode, _) = executeSingleCommandString(command)
+            appendTerminalLine(
+                "[Smart Switch] ${if (isOpen) "Open Game" else "Close Game"}: $command (exit=$exitCode)",
+                if (exitCode == 0) TerminalLine.Kind.INFO else TerminalLine.Kind.STDERR
+            )
+        }
     }
 
     suspend fun executeSingleCommandString(command: String): Pair<Int, String> {

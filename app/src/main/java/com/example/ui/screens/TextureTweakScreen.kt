@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import com.example.tweak.LightModeScale
 import com.example.tweak.SupportStatus
 import com.example.tweak.TextureCompatibilityChecker
 import com.example.tweak.TextureLevel
+import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
 import kotlin.math.roundToInt
 
@@ -151,6 +153,7 @@ fun TextureTweakScreen(
     targetGameName: String,
     targetPackageName: String,
     onBack: () -> Unit,
+    availableTargets: List<TextureTarget> = emptyList(),
     executeShellAndGetOutput: suspend (String) -> String = { "" },
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
 ) {
@@ -168,6 +171,26 @@ fun TextureTweakScreen(
     var sharpPixel by remember { mutableStateOf(true) }
     var hardMipBoundary by remember { mutableStateOf(true) }
     var enableForTargetGame by remember { mutableStateOf(true) }
+
+    // Target game: bisa satu game (FF ori / FF MAX / lainnya) atau FF ori + FF MAX sekaligus
+    val targetOptions = remember(availableTargets, targetPackageName, targetGameName) {
+        val base = availableTargets.toMutableList()
+        if (base.none { it.packageName == targetPackageName }) {
+            base.add(0, TextureTarget(targetPackageName, targetGameName))
+        }
+        // Game Free Fire ditaruh paling depan agar mudah dipilih
+        base.sortedBy { if (it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES) 0 else 1 }
+    }
+    val hasBothFreeFire = TextureTweakManager.FREE_FIRE_PACKAGES.all { ff ->
+        targetOptions.any { it.packageName == ff }
+    }
+    var selectedPackages by remember { mutableStateOf(listOf(targetPackageName)) }
+    val selectedGameLabel = if (selectedPackages.size > 1) {
+        "Free Fire + Free Fire MAX"
+    } else {
+        targetOptions.firstOrNull { it.packageName == selectedPackages.first() }?.appName
+            ?: targetGameName
+    }
 
     // State Mode Ringan
     var selectedScale by remember { mutableStateOf(LightModeScale.HEMAT) }
@@ -407,6 +430,35 @@ fun TextureTweakScreen(
             Text("• Paling kelihatan kalau grafis game di setelan paling rendah.", color = textMuted, fontSize = 11.sp)
         }
 
+        // Pilih Target Game (FF ori, FF MAX, atau keduanya)
+        Text("Target Game", color = textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (hasBothFreeFire) {
+                val bothSelected = selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet()
+                TargetChip(
+                    label = "FF + FF MAX",
+                    selected = bothSelected,
+                    accent = accentBlue,
+                    cardColor = cardDark,
+                    onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
+                )
+            }
+            targetOptions.forEach { option ->
+                TargetChip(
+                    label = option.appName,
+                    selected = selectedPackages.size == 1 && selectedPackages.first() == option.packageName,
+                    accent = accentBlue,
+                    cardColor = cardDark,
+                    onClick = { selectedPackages = listOf(option.packageName) }
+                )
+            }
+        }
+
         // Kartu Target Game
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -421,8 +473,8 @@ fun TextureTweakScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text(targetGameName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Aktifkan untuk $targetGameName", color = textMuted, fontSize = 11.sp)
+                    Text(selectedGameLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Aktifkan untuk $selectedGameLabel", color = textMuted, fontSize = 11.sp)
                 }
                 Switch(
                     checked = enableForTargetGame,
@@ -446,9 +498,9 @@ fun TextureTweakScreen(
                     selectedScale = LightModeScale.NORMAL
                     activePreset = "Kustom"
                     val resetCmds = if (canUseTexture) {
-                        TextureTweakManager.buildTextureCommands(targetPackageName, 0f, false, false, 1.0f)
+                        TextureTweakManager.buildTextureCommands(selectedPackages, 0f, false, false, 1.0f)
                     } else {
-                        listOf("cmd game set --mode standard $targetPackageName")
+                        TextureTweakManager.buildLightModeCommands(selectedPackages, 1.0f)
                     }
                     onExecuteShellCommands(resetCmds, false)
                 },
@@ -466,18 +518,11 @@ fun TextureTweakScreen(
                     val cmds = if (!canUseTexture || selectedTab == 1) {
                         // Khusus GPU Mali / Mode Ringan: hanya jalankan downscale resolusi game
                         val scale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
-                        if (scale < 1.0f) {
-                            listOf(
-                                "cmd game mode performance $targetPackageName",
-                                "cmd game set --mode performance --downscale $scale $targetPackageName"
-                            )
-                        } else {
-                            listOf("cmd game set --mode standard $targetPackageName")
-                        }
+                        TextureTweakManager.buildLightModeCommands(selectedPackages, scale)
                     } else {
                         val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
                         TextureTweakManager.buildTextureCommands(
-                            packageName = targetPackageName,
+                            packageNames = selectedPackages,
                             lodBias = effectiveLevel.lodBias,
                             sharpPixel = enableForTargetGame && sharpPixel,
                             hardMipBoundary = enableForTargetGame && hardMipBoundary,
@@ -499,6 +544,31 @@ fun TextureTweakScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TargetChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    cardColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) accent else cardColor,
+        border = BorderStroke(1.dp, if (selected) accent else Color(0xFF1F2B3D))
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            color = if (selected) Color.Black else Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            maxLines = 1
+        )
     }
 }
 

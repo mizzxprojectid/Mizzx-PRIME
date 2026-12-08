@@ -73,6 +73,7 @@ class GameSpaceManagerTest {
     fun isGameApplication_recognizesPopularGamePackages() {
         assertTrue(GameSpaceManager.isGameApplication(null, "com.mobile.legends"))
         assertTrue(GameSpaceManager.isGameApplication(null, "com.dts.freefireth"))
+        assertTrue(GameSpaceManager.isGameApplication(null, "com.dts.freefiremax"))
         assertFalse(GameSpaceManager.isGameApplication(null, "com.android.settings"))
     }
 }

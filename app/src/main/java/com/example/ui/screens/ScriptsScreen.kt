@@ -92,6 +92,7 @@ fun ScriptsScreen(
     onOpenWebUi: (ShellScriptEntity) -> Unit = {},
     onDismissWebUi: () -> Unit = {},
     onExecuteWebUiCommand: (String, String) -> Pair<Int, String> = { _, _ -> -1 to "" },
+    onNavigateToProducts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<ScriptCategory?>(null) }
@@ -134,6 +135,40 @@ fun ScriptsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // FixLag VVIP (paling atas menu Module)
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "FixLag VVIP",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Module VVIP 1 Bulan, 1 Tahun, dan Permanent. Lengkap dengan tutorial dan update gratis.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(
+                                onClick = onNavigateToProducts,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("fixlag_vvip_button")
+                            ) {
+                                Text("Lihat produk", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

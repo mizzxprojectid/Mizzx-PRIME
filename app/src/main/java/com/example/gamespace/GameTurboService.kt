@@ -31,6 +31,8 @@ import com.example.data.GameGraphicsSettings
 import com.example.data.GamePerformanceProfile
 import com.example.data.PreferencesManager
 import com.example.data.WirelessPreferences
+import com.example.smartdpi.SmartDpiResolutionEngine
+import com.example.smartdpi.SmartSwitchProfile
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsMonitor
 import com.example.overlay.FpsOverlayService
@@ -76,6 +78,7 @@ class GameTurboService : Service() {
     private var gameSessionStartMs: Long = 0L
     private var nonGameStreak = 0
     private var dndActivatedBySession = false
+    private var smartSwitchActive = false
     private var statusBannerMessage: String? = null
 
     private var rootContainer: LinearLayout? = null
@@ -124,15 +127,18 @@ class GameTurboService : Service() {
         private var sharedMonitorProvider: (() -> FpsMonitor)? = null
         private var bridgeTuningHandler: (suspend (GamePerformanceProfile, String?, Boolean) -> Unit)? = null
         private var bridgeRamBoostHandler: (suspend () -> Unit)? = null
+        private var bridgeSmartSwitchHandler: (suspend (SmartSwitchProfile, Boolean) -> Unit)? = null
 
         fun attachRuntimeHooks(
             monitorProvider: () -> FpsMonitor,
             tuningHandler: suspend (GamePerformanceProfile, String?, Boolean) -> Unit,
-            ramBoostHandler: suspend () -> Unit
+            ramBoostHandler: suspend () -> Unit,
+            smartSwitchHandler: (suspend (SmartSwitchProfile, Boolean) -> Unit)? = null
         ) {
             sharedMonitorProvider = monitorProvider
             bridgeTuningHandler = tuningHandler
             bridgeRamBoostHandler = ramBoostHandler
+            bridgeSmartSwitchHandler = smartSwitchHandler
         }
 
         fun startMonitor(context: Context): Boolean {
@@ -292,6 +298,7 @@ class GameTurboService : Service() {
         if (isNewGame || gameSessionStartMs == 0L) {
             gameSessionStartMs = System.currentTimeMillis()
         }
+        syncSmartSwitchForGame(packageName)
 
         if (isNewGame || fromExplicitLaunch) {
             val gameProfile = currentPrefs.gameGraphicsProfiles[packageName]?.performanceProfile
@@ -334,6 +341,7 @@ class GameTurboService : Service() {
             setPanelExpanded(false)
         }
         if (wasActive) {
+            releaseSmartSwitch()
             if (dndActivatedBySession && gameSpaceManager.hasDndPermission()) {
                 gameSpaceManager.setDoNotDisturb(false)
                 dndActivatedBySession = false
@@ -345,6 +353,32 @@ class GameTurboService : Service() {
             }
         }
         refreshUi()
+    }
+
+    /**
+     * Semi Otomatis Smart Switch DPI: terapkan resolusi/DPI "Open Game" saat game target masuk layar,
+     * dan kembalikan ("Close Game") saat pindah ke aplikasi non-game atau game non-target.
+     */
+    private fun syncSmartSwitchForGame(gamePackage: String) {
+        val handler = bridgeSmartSwitchHandler ?: return
+        val profile = currentPrefs.smartSwitch
+        val targets = SmartDpiResolutionEngine.resolveTargetPackages(currentPrefs.pinnedGamePackages)
+        val shouldBeActive = profile.isSemiAuto && gamePackage in targets
+        if (shouldBeActive && !smartSwitchActive) {
+            smartSwitchActive = true
+            serviceScope.launch { runCatching { handler(profile, true) } }
+        } else if (!shouldBeActive && smartSwitchActive) {
+            smartSwitchActive = false
+            serviceScope.launch { runCatching { handler(profile, false) } }
+        }
+    }
+
+    private fun releaseSmartSwitch() {
+        if (!smartSwitchActive) return
+        smartSwitchActive = false
+        val handler = bridgeSmartSwitchHandler ?: return
+        val profile = currentPrefs.smartSwitch
+        serviceScope.launch { runCatching { handler(profile, false) } }
     }
 
     private fun setStatusBanner(message: String) {
@@ -1143,6 +1177,15 @@ class GameTurboService : Service() {
         jobs.forEach { it.cancel() }
         jobs.clear()
         serviceScope.cancel()
+        if (smartSwitchActive) {
+            // Service berhenti saat game masih aktif: pastikan layar tidak tertinggal di resolusi game.
+            smartSwitchActive = false
+            val handler = bridgeSmartSwitchHandler
+            val profile = currentPrefs.smartSwitch
+            if (handler != null) {
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { handler(profile, false) } }
+            }
+        }
         if (dndActivatedBySession && gameSpaceManager.hasDndPermission()) {
             gameSpaceManager.setDoNotDisturb(false)
             dndActivatedBySession = false

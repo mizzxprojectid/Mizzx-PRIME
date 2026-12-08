@@ -51,7 +51,6 @@ fun ConnectScreen(
     onOpenShizukuApp: () -> Unit,
     onNavigateToScripts: () -> Unit,
     onNavigateToFeature: () -> Unit,
-    onNavigateToProducts: () -> Unit = {},
     onNavigateToWireless: () -> Unit = {},
     isConnecting: Boolean = false,
     onStartAdbConnection: () -> Unit = {},
@@ -158,39 +157,7 @@ fun ConnectScreen(
                 }
             }
 
-            // 2. Produk digital
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Produk Digital",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Module VVIP 1 Bulan, 1 Tahun, dan Permanent. Lengkap dengan tutorial dan update gratis.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Button(
-                            onClick = onNavigateToProducts,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Lihat produk", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // 3. Level Koneksi Gabungan (Shizuku + Start via Wireless Debugging baru)
+            // 2. Level Koneksi Gabungan (Shizuku + Start via Wireless Debugging baru)
             item {
                 Card(
                     modifier = Modifier

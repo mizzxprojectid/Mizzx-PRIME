@@ -350,7 +350,6 @@ fun ShellBridgeApp(
                             onOpenShizukuApp = viewModel::openShizukuApp,
                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
                             onNavigateToFeature = { navigateTo(FeatureRoute) },
-                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } },
                             onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } },
                             onStartAdbConnection = viewModel::startAutoAdbConnection
                         )
@@ -411,7 +410,8 @@ fun ShellBridgeApp(
                             activeWebUiSession = activeWebUiSession,
                             onOpenWebUi = { script -> viewModel.openPluginWebUi(script) },
                             onDismissWebUi = { viewModel.dismissPluginWebUi() },
-                            onExecuteWebUiCommand = { cmd, modDir -> viewModel.executeWebUiCommandBlocking(cmd, modDir) }
+                            onExecuteWebUiCommand = { cmd, modDir -> viewModel.executeWebUiCommandBlocking(cmd, modDir) },
+                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
                         )
                     }
 
@@ -519,7 +519,8 @@ fun ShellBridgeApp(
                             onRestoreAllOptimizerBackups = viewModel::restoreAllOptimizerBackups,
                             onRunBenchmark = viewModel::runBenchmarkTest,
                             onExecuteShellCommands = viewModel::executeShellCommands,
-                            onRunSingleShellCommand = { cmd -> viewModel.executeSingleCommandString(cmd).second }
+                            onRunSingleShellCommand = { cmd -> viewModel.executeSingleCommandString(cmd).second },
+                            onSmartSwitchProfileChange = viewModel::setSmartSwitchProfile
                         )
                     }
 

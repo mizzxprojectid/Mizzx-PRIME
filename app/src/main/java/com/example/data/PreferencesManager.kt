@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.overlay.FpsSourceMode
+import com.example.smartdpi.SmartDpiResolutionEngine
+import com.example.smartdpi.SmartSwitchProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
@@ -85,7 +87,8 @@ data class WirelessPreferences(
     val gamePanelAutoExpand: Boolean = true,
     val pinnedGamePackages: Set<String> = emptySet(),
     val lastHost: String = "127.0.0.1",
-    val lastConnectPort: Int = 5555
+    val lastConnectPort: Int = 5555,
+    val smartSwitch: SmartSwitchProfile = SmartSwitchProfile()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -112,6 +115,12 @@ class PreferencesManager(private val context: Context) {
         val PINNED_GAME_PACKAGES = stringSetPreferencesKey("pinned_game_packages")
         val LAST_HOST = stringPreferencesKey("last_host")
         val LAST_CONNECT_PORT = intPreferencesKey("last_connect_port")
+        val SMART_PRESET_ID = stringPreferencesKey("smart_switch_preset_id")
+        val SMART_CUSTOM_W = intPreferencesKey("smart_switch_custom_w")
+        val SMART_CUSTOM_H = intPreferencesKey("smart_switch_custom_h")
+        val SMART_OPEN_SW = intPreferencesKey("smart_switch_open_sw")
+        val SMART_CLOSE_SW = intPreferencesKey("smart_switch_close_sw")
+        val SMART_SEMI_AUTO = booleanPreferencesKey("smart_switch_semi_auto")
         val SYSTEM_PERFORMANCE_SCRIPTS_SEEDED =
             booleanPreferencesKey("system_performance_scripts_seeded_v1")
     }
@@ -156,7 +165,17 @@ class PreferencesManager(private val context: Context) {
             gamePanelAutoExpand = prefs[Keys.GAME_PANEL_AUTO_EXPAND] ?: true,
             pinnedGamePackages = prefs[Keys.PINNED_GAME_PACKAGES] ?: emptySet(),
             lastHost = prefs[Keys.LAST_HOST] ?: "127.0.0.1",
-            lastConnectPort = prefs[Keys.LAST_CONNECT_PORT] ?: 5555
+            lastConnectPort = prefs[Keys.LAST_CONNECT_PORT] ?: 5555,
+            smartSwitch = SmartSwitchProfile(
+                selectedPresetId = prefs[Keys.SMART_PRESET_ID] ?: "default",
+                customWidth = prefs[Keys.SMART_CUSTOM_W],
+                customHeight = prefs[Keys.SMART_CUSTOM_H],
+                openGameSwDp = (prefs[Keys.SMART_OPEN_SW] ?: SmartDpiResolutionEngine.DEFAULT_OPEN_SW)
+                    .coerceIn(SmartDpiResolutionEngine.SW_MIN, SmartDpiResolutionEngine.SW_MAX),
+                closeGameSwDp = prefs[Keys.SMART_CLOSE_SW]
+                    ?.coerceIn(SmartDpiResolutionEngine.SW_MIN, SmartDpiResolutionEngine.SW_MAX),
+                isSemiAuto = prefs[Keys.SMART_SEMI_AUTO] ?: false
+            )
         )
     }
 
@@ -219,6 +238,25 @@ class PreferencesManager(private val context: Context) {
             } ?: emptyMap()
             prefs[Keys.GAME_GRAPHICS_PROFILES] =
                 graphicsProfilesJson.encodeToString(existing + (packageName to profile))
+        }
+    }
+
+    suspend fun setSmartSwitchProfile(profile: SmartSwitchProfile) {
+        context.shellBridgeDataStore.edit { prefs ->
+            prefs[Keys.SMART_PRESET_ID] = profile.selectedPresetId
+            val w = profile.customWidth
+            val h = profile.customHeight
+            if (w != null && h != null) {
+                prefs[Keys.SMART_CUSTOM_W] = w
+                prefs[Keys.SMART_CUSTOM_H] = h
+            } else {
+                prefs.remove(Keys.SMART_CUSTOM_W)
+                prefs.remove(Keys.SMART_CUSTOM_H)
+            }
+            prefs[Keys.SMART_OPEN_SW] = profile.openGameSwDp
+            val closeSw = profile.closeGameSwDp
+            if (closeSw != null) prefs[Keys.SMART_CLOSE_SW] = closeSw else prefs.remove(Keys.SMART_CLOSE_SW)
+            prefs[Keys.SMART_SEMI_AUTO] = profile.isSemiAuto
         }
     }
 
